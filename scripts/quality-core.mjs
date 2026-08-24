@@ -1,6 +1,8 @@
 import { existsSync, realpathSync } from "node:fs";
 import path from "node:path";
 
+export const REPORT_SCHEMA_VERSION = 1;
+
 export const REQUIRED_DIMENSIONS = Object.freeze([
   "traceability_to_brief",
   "implementation_correctness",
@@ -58,12 +60,16 @@ const DECISIONS = new Set(["accept", "accept_with_followups", "request_repair", 
 const REPORT_STATUSES = new Set(["pass", "warn", "fail", "not_evaluated"]);
 const FINDING_SEVERITIES = new Set(["low", "medium", "high", "blocker"]);
 const BLOCKING_FINDING_SEVERITIES = new Set(["high", "blocker"]);
+const SCENARIO_STATUSES = new Set(["pass", "fail", "not_evaluated"]);
+const RUN_HEALTH_STATUSES = new Set(["pass", "fail"]);
+const WORKING_TREE_STATUSES = new Set(["clean", "dirty", "unavailable"]);
 
 export function buildAssessmentRequest(options) {
   const requestId = `quality-assessment-request-${options.timestamp}`;
   const reportRef = `.agent-flow/reports/quality-assessment-${options.timestamp}.json`;
 
   return {
+    schema_version: REPORT_SCHEMA_VERSION,
     request_id: requestId,
     kind: "quality-assessment-request",
     generated_at: options.generatedAt,
@@ -110,6 +116,13 @@ export function validateAssessmentReport({ root, report, request, liveReport }) 
 
   requireValue(
     issues,
+    request.schema_version === REPORT_SCHEMA_VERSION,
+    "assessment_request_ref.schema_version",
+    `Assessment request must use schema version ${REPORT_SCHEMA_VERSION}.`
+  );
+
+  requireValue(
+    issues,
     request.kind === "quality-assessment-request",
     "assessment_request_ref",
     "Referenced request must be a quality-assessment-request."
@@ -132,6 +145,16 @@ export function validateAssessmentReport({ root, report, request, liveReport }) 
     liveReport.kind === "live-e2e-report",
     "assessed_live_report_ref",
     "Referenced live evidence must be a live-e2e-report."
+  );
+  const liveContract = validateLiveReportContract(liveReport);
+  for (const item of liveContract.issues) {
+    issues.push(issue(`assessed_live_report_ref.${item.field}`, item.message));
+  }
+  requireValue(
+    issues,
+    report.schema_version === REPORT_SCHEMA_VERSION,
+    "schema_version",
+    `Quality report must use schema version ${REPORT_SCHEMA_VERSION}.`
   );
   requireValue(issues, report.kind === "quality-assessment-report", "kind", "Expected quality-assessment-report.");
   requireString(issues, report.report_id, "report_id");
@@ -345,8 +368,55 @@ export function classifyRunHealth({ error, signal }) {
 }
 
 export function classifyScenarioStatus({ runHealth, assertions }) {
-  if (runHealth.status !== "pass") return "fail";
+  if (runHealth.status !== "pass") return "not_evaluated";
   return assertions.every((item) => item.status === "pass") ? "pass" : "fail";
+}
+
+export function validateLiveReportContract(report) {
+  const issues = [];
+  requireValue(
+    issues,
+    report?.schema_version === REPORT_SCHEMA_VERSION,
+    "schema_version",
+    `Live report must use schema version ${REPORT_SCHEMA_VERSION}; rerun npm run live:e2e.`
+  );
+  requireValue(issues, report?.kind === "live-e2e-report", "kind", "Expected live-e2e-report.");
+  requireValue(
+    issues,
+    RUN_HEALTH_STATUSES.has(report?.run_health?.status),
+    "run_health.status",
+    "Run health must be pass or fail."
+  );
+  requireValue(
+    issues,
+    SCENARIO_STATUSES.has(report?.scenario_status),
+    "scenario_status",
+    "Scenario status must be pass, fail, or not_evaluated."
+  );
+  if (report?.run_health?.status !== "pass") {
+    requireValue(
+      issues,
+      report?.scenario_status === "not_evaluated",
+      "scenario_status",
+      "An unhealthy run requires scenario_status not_evaluated."
+    );
+  }
+
+  const workingTree = report?.provenance?.git?.working_tree;
+  requireValue(
+    issues,
+    WORKING_TREE_STATUSES.has(workingTree),
+    "provenance.git.working_tree",
+    "Working tree status must be clean, dirty, or unavailable."
+  );
+  if (workingTree !== "unavailable") {
+    requireString(issues, report?.provenance?.git?.commit, "provenance.git.commit");
+  }
+  requireString(issues, report?.provenance?.runtime?.node_version, "provenance.runtime.node_version");
+  requireString(issues, report?.provenance?.runtime?.platform, "provenance.runtime.platform");
+  requireString(issues, report?.provenance?.runtime?.arch, "provenance.runtime.arch");
+
+  return { ok: issues.length === 0, issues };
 }
 
 function validateDimension({ issues, root, name, dimension }) {

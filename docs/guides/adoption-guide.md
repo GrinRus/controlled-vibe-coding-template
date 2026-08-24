@@ -54,7 +54,9 @@ deterministic checks and live E2E evidence. The independent judge is additional 
 2. Add or adapt `WORKFLOW.md`.
 3. Add `docs/templates/**`.
 4. Add `.agent-flow/` to `.gitignore`.
-5. Map existing commands to the acceptance layers you need:
+5. Run a no-edit repository-readiness pass with `docs/templates/repository-readiness.md` before the
+   first non-trivial implementation slice.
+6. Map existing commands to the acceptance layers you need:
 
    | Layer | Existing command examples | Purpose |
    | --- | --- | --- |
@@ -62,12 +64,12 @@ deterministic checks and live E2E evidence. The independent judge is additional 
    | Live E2E | Playwright, CLI smoke test, API scenario | Prove the user-facing scenario works. |
    | Optional quality assessment | review script, evaluator, checklist | Add an independent semantic review for risky work. |
 
-6. Add repo-local skills only after the workflow is clear:
+7. Add repo-local skills only after the workflow is clear:
    - `repo-navigation` first;
    - `feature-planning` next;
    - `live-e2e-acceptance` when you have a stable scenario;
    - `quality-assessment` when the agent can inspect durable evidence without editing the result.
-7. Add MCP tools only for real gaps:
+8. Add MCP tools only for real gaps:
    - codebase memory for large repos;
    - Context7 for current library docs;
    - Playwright or Chrome DevTools for browser flows;
@@ -111,7 +113,8 @@ is runtime evidence, not source material, and stays ignored.
 7. Run deterministic checks.
 8. Run live E2E if the slice affects user-facing behavior.
 9. If risk justifies it, prepare a quality request and invoke the read-only quality judge skill.
-10. Accept, repair, or create follow-up slices from the evidence actually collected.
+10. Accept, repair, or create follow-up slices from the evidence actually collected. Use
+    `docs/templates/acceptance-report.md` when the decision needs a durable record.
 
 Use `docs/examples/evidence-package.example.md` as the shape of the final review artifact. If review
 finds useful work that should not block the approved slice, record it with

@@ -5,13 +5,15 @@ import os from "node:os";
 import path from "node:path";
 import test, { after } from "node:test";
 import {
+  REPORT_SCHEMA_VERSION,
   REQUIRED_DIMENSIONS,
   buildAssessmentRequest,
   classifyRunHealth,
   classifyScenarioStatus,
   evaluateAssessmentGate,
   renderMarkdownSummary,
-  validateAssessmentReport
+  validateAssessmentReport,
+  validateLiveReportContract
 } from "../scripts/quality-core.mjs";
 
 const repoRoot = path.resolve(import.meta.dirname, "..");
@@ -34,13 +36,26 @@ test("classifyRunHealth separates observable scenario failures from infrastructu
     }),
     "fail"
   );
-  assert.deepEqual(classifyRunHealth({ error: new Error("spawn failed"), signal: null }), {
+  const unhealthy = classifyRunHealth({ error: new Error("spawn failed"), signal: null });
+  assert.deepEqual(unhealthy, {
     status: "fail",
     owner: "environment-tooling",
     phase: "public_cli_execution",
     failure_class: "process_spawn_failed",
     summary: "spawn failed"
   });
+  assert.equal(classifyScenarioStatus({ runHealth: unhealthy, assertions: [] }), "not_evaluated");
+});
+
+test("validateLiveReportContract rejects legacy and contradictory run evidence", () => {
+  const legacy = validateLiveReportContract({
+    kind: "live-e2e-report",
+    scenario_status: "fail",
+    run_health: { status: "fail" }
+  });
+  assert.equal(legacy.ok, false);
+  assert.ok(legacy.issues.some((item) => item.field === "schema_version"));
+  assert.ok(legacy.issues.some((item) => /not_evaluated/u.test(item.message)));
 });
 
 test("buildAssessmentRequest contains the judge rubric without quality verdicts", () => {
@@ -56,6 +71,7 @@ test("buildAssessmentRequest contains the judge rubric without quality verdicts"
   });
 
   assert.deepEqual(request.required_dimensions, REQUIRED_DIMENSIONS);
+  assert.equal(request.schema_version, REPORT_SCHEMA_VERSION);
   assert.equal(request.evaluator.ref, "skill://quality-assessment");
   assert.equal(JSON.stringify(request).includes('"status":true'), false);
   assert.equal(JSON.stringify(request).includes('"status":"pass"'), true);
@@ -168,25 +184,20 @@ test("quality prepare fails before judging missing or untrusted live evidence", 
   assert.match(result.stderr, /No live E2E reports/);
 
   writeFixtureFile(root, "docs/examples/feature-brief.example.md", "# Brief\n");
-  writeJson(path.join(root, ".agent-flow/reports/live-e2e-unhealthy.json"), {
-    status: "fail",
-    scenario_status: "fail",
-    run_health: { status: "fail" },
-    evidence_refs: []
-  });
+  writeJson(
+    path.join(root, ".agent-flow/reports/live-e2e-unhealthy.json"),
+    buildLiveReport({ runHealthStatus: "fail", scenarioStatus: "not_evaluated" })
+  );
   result = runScript(root, ["prepare"]);
   assert.equal(result.status, 1);
   assert.match(result.stderr, /run health is not pass/);
 
   const scenarioRoot = makeTempRoot();
   writeFixtureFile(scenarioRoot, "docs/examples/feature-brief.example.md", "# Brief\n");
-  writeJson(path.join(scenarioRoot, ".agent-flow/reports/live-e2e-scenario-fail.json"), {
-    kind: "live-e2e-report",
-    status: "fail",
-    scenario_status: "fail",
-    run_health: { status: "pass" },
-    evidence_refs: []
-  });
+  writeJson(
+    path.join(scenarioRoot, ".agent-flow/reports/live-e2e-scenario-fail.json"),
+    buildLiveReport({ runHealthStatus: "pass", scenarioStatus: "fail" })
+  );
   result = runScript(scenarioRoot, ["prepare"]);
   assert.equal(result.status, 1);
   assert.match(result.stderr, /public live E2E scenario did not pass/);
@@ -196,12 +207,10 @@ test("quality prepare blocks failed checks and creates a request after passing c
   const root = makeTempRoot();
   writeFixtureFile(root, "docs/examples/feature-brief.example.md", "# Brief\n");
   writeFixtureFile(root, "src/evidence.mjs", "export const evidence = true;\n");
-  writeJson(path.join(root, ".agent-flow/reports/live-e2e-pass.json"), {
-    status: "pass",
-    scenario_status: "pass",
-    run_health: { status: "pass" },
-    evidence_refs: ["src/evidence.mjs"]
-  });
+  writeJson(
+    path.join(root, ".agent-flow/reports/live-e2e-pass.json"),
+    buildLiveReport({ evidenceRefs: ["src/evidence.mjs"] })
+  );
   writeJson(path.join(root, "package.json"), {
     private: true,
     scripts: { check: "node -e \"process.exit(1)\"" }
@@ -229,15 +238,10 @@ function createFixture() {
   const reportRef = ".agent-flow/reports/quality-assessment-test.json";
   writeFixtureFile(root, evidenceRef, "export const evidence = true;\n");
   writeFixtureFile(root, briefRef, "# Brief\n");
-  const liveReport = {
-    kind: "live-e2e-report",
-    status: "pass",
-    scenario_status: "pass",
-    run_health: { status: "pass" },
-    evidence_refs: [evidenceRef]
-  };
+  const liveReport = buildLiveReport({ evidenceRefs: [evidenceRef] });
   writeJson(path.join(root, liveRef), liveReport);
   const request = {
+    schema_version: REPORT_SCHEMA_VERSION,
     request_id: "quality-assessment-request-test",
     kind: "quality-assessment-request",
     evaluator: {
@@ -273,6 +277,7 @@ function createFixture() {
 
 function buildReport(fixture) {
   return {
+    schema_version: REPORT_SCHEMA_VERSION,
     report_id: "quality-assessment-test",
     kind: "quality-assessment-report",
     generated_at: "2026-07-10T01:01:01.000Z",
@@ -325,6 +330,28 @@ function writeFixtureFile(root, relativePath, text) {
 function writeJson(filePath, value) {
   mkdirSync(path.dirname(filePath), { recursive: true });
   writeFileSync(filePath, `${JSON.stringify(value, null, 2)}\n`);
+}
+
+function buildLiveReport({ runHealthStatus = "pass", scenarioStatus = "pass", evidenceRefs = [] } = {}) {
+  return {
+    schema_version: REPORT_SCHEMA_VERSION,
+    kind: "live-e2e-report",
+    status: scenarioStatus,
+    scenario_status: scenarioStatus,
+    run_health: { status: runHealthStatus },
+    provenance: {
+      git: {
+        commit: "0123456789abcdef",
+        working_tree: "clean"
+      },
+      runtime: {
+        node_version: process.version,
+        platform: process.platform,
+        arch: process.arch
+      }
+    },
+    evidence_refs: evidenceRefs
+  };
 }
 
 function runScript(root, args) {

@@ -27,11 +27,14 @@ Use this skill when deterministic checks are not enough to accept a result.
    - observed output;
    - assertions;
    - run health, including owner when failed;
+   - `scenario_status: not_evaluated` when run health failed;
+   - report schema version and Git/runtime provenance without machine-local absolute paths;
    - evidence refs.
 6. Classify run health separately from result quality:
    - environment/tooling/provider/harness issues affect trust in the run;
    - product or implementation issues affect the accepted slice;
    - unknown ownership blocks acceptance until investigated.
+   - never convert an unhealthy run into a factual product failure.
 7. If the approved plan requires an independent quality review, prepare it separately after scenario
    and run health pass:
    - traceability to brief;

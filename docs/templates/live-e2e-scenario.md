@@ -42,6 +42,17 @@ checks, and it does not decide implementation quality by itself.
 - Did the scenario run without environment/tooling failure?
 - If it failed, who owns the failure: product, test harness, provider, environment, operator, or unknown?
 - Is the run trustworthy enough to use for acceptance?
+- If run health failed, record the scenario as `not_evaluated`, not as a product failure.
+
+## Provenance
+
+- Report schema version:
+- Git commit, or explicit unavailable status:
+- Working tree: clean | dirty | unavailable
+- Runtime version, platform, and architecture:
+- Started and finished timestamps:
+
+Do not record secrets, credentials, or machine-local absolute paths.
 
 ## Quality Assessment Inputs
 

@@ -16,7 +16,8 @@ S1 repeatable brief flags.
 - Planning response: `docs/examples/planning-response.example.md`
 - Implementation request: `docs/examples/implementation-request.example.md`
 - Deterministic checks: `npm run check` passed.
-- Live E2E: local black-box CLI brief scenario passed and rendered every custom constraint/non-goal.
+- Live E2E: the schema-v1 local black-box report recorded trustworthy Git/runtime provenance and the
+  CLI rendered every custom constraint/non-goal in the supplied order.
 - Optional Extended quality assessment: a read-only skill-agent wrote an evidence-grounded JSON verdict; the deterministic
   gate validated it and rendered markdown with no blocking gaps.
 - Sanitized quality excerpt: `docs/examples/quality-assessment-summary.example.md`.

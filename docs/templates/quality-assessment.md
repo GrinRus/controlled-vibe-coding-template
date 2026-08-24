@@ -5,6 +5,9 @@ complex, risky, or repeatedly repaired slice benefits from an independent semant
 verdict is written by the read-only `quality-assessment` skill; the Node.js script validates its
 shape and evidence refs.
 
+Quality requests and reports use the same `schema_version` as the live evidence. Legacy runtime
+artifacts without the current version are rejected with an instruction to rerun the public scenario.
+
 ## Commands
 
 ```bash

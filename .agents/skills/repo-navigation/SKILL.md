@@ -22,7 +22,11 @@ Use this skill to gather enough context before planning or editing.
    - tests;
    - public interfaces;
    - live E2E or quality assessment scripts.
-6. Do not edit for feature work until the plan identifies scope, checks, and acceptance evidence.
+6. Classify repository readiness:
+   - `ready` when owner files, checks, and public evidence are known;
+   - `ready_with_gaps` when named gaps do not block the first slice;
+   - `blocked` when a source-of-truth conflict or missing decision makes implementation unsafe.
+7. Do not edit for feature work until the plan identifies scope, checks, and acceptance evidence.
 
 ## Output
 
@@ -32,4 +36,7 @@ Return:
 - likely owner files;
 - change class;
 - affected surfaces;
+- readiness status with evidence, conflicts, and missing information;
 - recommended next workflow or skill.
+
+For a durable handoff, use `docs/templates/repository-readiness.md`.

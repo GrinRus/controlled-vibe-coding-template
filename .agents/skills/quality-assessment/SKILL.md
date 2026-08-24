@@ -36,6 +36,7 @@ Use this skill only after `npm run quality:prepare` creates a request under `.ag
 
 ```json
 {
+  "schema_version": 1,
   "report_id": "quality-assessment-<timestamp>",
   "kind": "quality-assessment-report",
   "generated_at": "<ISO timestamp>",
