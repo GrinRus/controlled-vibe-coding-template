@@ -1,0 +1,476 @@
+import { existsSync, realpathSync } from "node:fs";
+import path from "node:path";
+
+export const REQUIRED_DIMENSIONS = Object.freeze([
+  "traceability_to_brief",
+  "implementation_correctness",
+  "implementation_completeness",
+  "scenario_correctness",
+  "test_adequacy",
+  "maintainability",
+  "security_risk",
+  "performance_regression_risk",
+  "evidence_strength"
+]);
+
+export const DIMENSION_RUBRIC = Object.freeze({
+  traceability_to_brief: [
+    "approved brief criteria map to inspected behavior",
+    "constraints and non-goals remain visible in the implementation"
+  ],
+  implementation_correctness: [
+    "the implementation matches the approved behavior",
+    "error handling and edge cases are considered"
+  ],
+  implementation_completeness: [
+    "all in-scope criteria are implemented",
+    "unfinished work is separated into explicit follow-ups"
+  ],
+  scenario_correctness: [
+    "the public scenario passes without private shortcuts",
+    "the live evidence proves user-visible behavior"
+  ],
+  test_adequacy: [
+    "tests cover the changed behavior and meaningful failure cases",
+    "tests would fail for a relevant regression"
+  ],
+  maintainability: [
+    "the change follows local structure and avoids needless complexity",
+    "dead code, duplication, and temporary workarounds are absent"
+  ],
+  security_risk: [
+    "secrets, permissions, injection, and unsafe writes are considered",
+    "security-sensitive claims cite direct evidence"
+  ],
+  performance_regression_risk: [
+    "performance-sensitive paths are identified",
+    "the report does not claim safety without relevant evidence"
+  ],
+  evidence_strength: [
+    "claims cite inspected files, checks, and live reports",
+    "missing or indirect evidence is reported explicitly"
+  ]
+});
+
+const DIMENSION_STATUSES = new Set(["pass", "warn", "fail", "not_evaluated"]);
+const EVIDENCE_STRENGTHS = new Set(["strong", "medium", "weak", "missing"]);
+const DECISIONS = new Set(["accept", "accept_with_followups", "request_repair", "block"]);
+const REPORT_STATUSES = new Set(["pass", "warn", "fail", "not_evaluated"]);
+const FINDING_SEVERITIES = new Set(["low", "medium", "high", "blocker"]);
+const BLOCKING_FINDING_SEVERITIES = new Set(["high", "blocker"]);
+
+export function buildAssessmentRequest(options) {
+  const requestId = `quality-assessment-request-${options.timestamp}`;
+  const reportRef = `.agent-flow/reports/quality-assessment-${options.timestamp}.json`;
+
+  return {
+    request_id: requestId,
+    kind: "quality-assessment-request",
+    generated_at: options.generatedAt,
+    evaluator: {
+      kind: "skill-agent",
+      ref: "skill://quality-assessment",
+      mode: "post-run-outcome-quality",
+      responsibility: "Assess result quality from repository and acceptance evidence without modifying the implementation."
+    },
+    brief_ref: options.briefRef,
+    live_report_ref: options.liveReportRef,
+    expected_report_ref: reportRef,
+    deterministic_check: {
+      command: "npm run check",
+      status: options.checkResult.status,
+      exit_code: options.checkResult.exitCode,
+      stdout_excerpt: options.checkResult.stdoutExcerpt,
+      stderr_excerpt: options.checkResult.stderrExcerpt
+    },
+    change_detection: {
+      status: options.changeDetectionStatus,
+      changed_paths: options.changedPaths
+    },
+    required_dimensions: [...REQUIRED_DIMENSIONS],
+    dimension_rubric: DIMENSION_RUBRIC,
+    evidence_refs: uniqueStrings([
+      options.briefRef,
+      options.liveReportRef,
+      ...options.liveEvidenceRefs,
+      ...options.changedPaths
+    ]),
+    instructions: [
+      "Use the quality-assessment skill in read-only mode.",
+      "Inspect the brief, live report, changed files, tests, and relevant repository instructions.",
+      "Do not rewrite factual live observations or run-health status.",
+      "Use not_evaluated instead of guessing when evidence is insufficient.",
+      "Write the JSON report to expected_report_ref, then run npm run quality:assess -- --report <path>."
+    ]
+  };
+}
+
+export function validateAssessmentReport({ root, report, request, liveReport }) {
+  const issues = [];
+
+  requireValue(
+    issues,
+    request.kind === "quality-assessment-request",
+    "assessment_request_ref",
+    "Referenced request must be a quality-assessment-request."
+  );
+  requireValue(
+    issues,
+    request.evaluator?.kind === "skill-agent" && request.evaluator?.ref === "skill://quality-assessment",
+    "assessment_request_ref.evaluator",
+    "Assessment request must target the quality-assessment skill-agent."
+  );
+  requireSameStrings(issues, request.required_dimensions, REQUIRED_DIMENSIONS, "assessment_request_ref.required_dimensions");
+  requireValue(
+    issues,
+    request.deterministic_check?.status === "pass",
+    "assessment_request_ref.deterministic_check.status",
+    "Assessment request must contain a passing deterministic check."
+  );
+  requireValue(
+    issues,
+    liveReport.kind === "live-e2e-report",
+    "assessed_live_report_ref",
+    "Referenced live evidence must be a live-e2e-report."
+  );
+  requireValue(issues, report.kind === "quality-assessment-report", "kind", "Expected quality-assessment-report.");
+  requireString(issues, report.report_id, "report_id");
+  requireString(issues, report.generated_at, "generated_at");
+  requireValue(
+    issues,
+    report.assessment_request_ref === relativeRef(root, request.__filePath),
+    "assessment_request_ref",
+    "Report must reference the assessment request being validated."
+  );
+  requireValue(
+    issues,
+    report.assessed_live_report_ref === request.live_report_ref,
+    "assessed_live_report_ref",
+    "Report must assess the live report named by the request."
+  );
+  requireValue(
+    issues,
+    samePath(report.__filePath, path.join(root, request.expected_report_ref)),
+    "report_path",
+    "Report must be written to expected_report_ref from the assessment request."
+  );
+  requireValue(
+    issues,
+    report.evaluator?.kind === "skill-agent" &&
+      report.evaluator?.ref === "skill://quality-assessment" &&
+      report.evaluator?.mode === "post-run-outcome-quality",
+    "evaluator",
+    "Evaluator must identify the quality-assessment skill-agent."
+  );
+  requireValue(issues, REPORT_STATUSES.has(report.status), "status", "Unknown report status.");
+  requireValue(issues, DECISIONS.has(report.decision), "decision", "Unknown report decision.");
+
+  const dimensions = isRecord(report.dimensions) ? report.dimensions : {};
+  if (!isRecord(report.dimensions)) {
+    issues.push(issue("dimensions", "Dimensions must be an object."));
+  }
+
+  for (const name of REQUIRED_DIMENSIONS) {
+    validateDimension({ issues, root, name, dimension: dimensions[name] });
+  }
+
+  const extraDimensions = Object.keys(dimensions).filter((name) => !REQUIRED_DIMENSIONS.includes(name));
+  if (extraDimensions.length > 0) {
+    issues.push(issue("dimensions", `Unknown dimensions: ${extraDimensions.join(", ")}.`));
+  }
+
+  validateFindingList({ issues, root, findings: report.findings, field: "findings" });
+  requireStringArray(issues, report.repair_instructions, "repair_instructions");
+  requireStringArray(issues, report.followups, "followups");
+  validateEvidenceRefs({ issues, root, refs: report.evidence_refs, field: "evidence_refs" });
+  if (!Array.isArray(report.evidence_refs) || report.evidence_refs.length === 0) {
+    issues.push(issue("evidence_refs", "At least one report-level evidence ref is required."));
+  } else {
+    for (const requiredRef of [report.assessment_request_ref, report.assessed_live_report_ref]) {
+      if (!report.evidence_refs.includes(requiredRef)) {
+        issues.push(issue("evidence_refs", `Report evidence must include ${requiredRef}.`));
+      }
+    }
+  }
+
+  const gapReport = isRecord(report.gap_report) ? report.gap_report : {};
+  if (!isRecord(report.gap_report)) {
+    issues.push(issue("gap_report", "Gap report must be an object."));
+  }
+  requireStringArray(issues, gapReport.not_evaluated_dimensions, "gap_report.not_evaluated_dimensions");
+  requireStringArray(issues, gapReport.weak_signal_dimensions, "gap_report.weak_signal_dimensions");
+  const actualNotEvaluated = REQUIRED_DIMENSIONS.filter((name) => dimensions[name]?.status === "not_evaluated");
+  const actualWeakSignal = REQUIRED_DIMENSIONS.filter((name) =>
+    ["weak", "missing"].includes(dimensions[name]?.evidence_strength)
+  );
+  requireSameStrings(
+    issues,
+    gapReport.not_evaluated_dimensions,
+    actualNotEvaluated,
+    "gap_report.not_evaluated_dimensions"
+  );
+  requireSameStrings(issues, gapReport.weak_signal_dimensions, actualWeakSignal, "gap_report.weak_signal_dimensions");
+
+  if (liveReport.run_health?.status !== "pass") {
+    issues.push(issue("assessed_live_report_ref", "Quality cannot be assessed from an unhealthy run."));
+  }
+  if ((liveReport.scenario_status ?? liveReport.status) !== "pass") {
+    issues.push(issue("assessed_live_report_ref", "Quality cannot be accepted when the public scenario failed."));
+  }
+
+  const gate = evaluateAssessmentGate(report);
+  if (gate.expectedStatus !== report.status) {
+    issues.push(issue("status", `Decision '${report.decision}' requires status '${gate.expectedStatus}'.`));
+  }
+  if (gate.inferredDecision !== report.decision) {
+    issues.push(
+      issue(
+        "decision",
+        `Evidence implies '${gate.inferredDecision}', but the report declares '${String(report.decision)}'.`
+      )
+    );
+  }
+
+  return { ok: issues.length === 0, issues, gate };
+}
+
+export function evaluateAssessmentGate(report) {
+  const dimensions = isRecord(report.dimensions) ? report.dimensions : {};
+  const values = REQUIRED_DIMENSIONS.map((name) => dimensions[name]).filter(isRecord);
+  const topFindings = Array.isArray(report.findings) ? report.findings : [];
+  const dimensionFindings = values.flatMap((dimension) => (Array.isArray(dimension.findings) ? dimension.findings : []));
+  const findings = [...topFindings, ...dimensionFindings].filter(isRecord);
+  const hasBlockingFinding = findings.some((finding) => BLOCKING_FINDING_SEVERITIES.has(finding.severity));
+  const hasMediumFinding = findings.some((finding) => finding.severity === "medium");
+  const hasFail = values.some((dimension) => dimension.status === "fail") || hasBlockingFinding;
+  const hasMissingEvaluation = values.some(
+    (dimension) =>
+      dimension.status === "not_evaluated" ||
+      dimension.evidence_strength === "weak" ||
+      dimension.evidence_strength === "missing"
+  );
+  const warned = values.filter((dimension) => dimension.status === "warn");
+  const warnWithoutFollowup = warned.some(
+    (dimension) => !Array.isArray(dimension.followups) || dimension.followups.length === 0
+  );
+  const mediumFindingWithoutFollowup =
+    hasMediumFinding && (!Array.isArray(report.followups) || report.followups.length === 0);
+  const warningWithoutReportFollowup =
+    warned.length > 0 && (!Array.isArray(report.followups) || report.followups.length === 0);
+
+  if (hasMissingEvaluation) {
+    return { inferredDecision: "block", expectedStatus: "not_evaluated", accepted: false };
+  }
+  if (hasFail) {
+    return { inferredDecision: "request_repair", expectedStatus: "fail", accepted: false };
+  }
+  if (warned.length > 0 || hasMediumFinding) {
+    if (warnWithoutFollowup || mediumFindingWithoutFollowup || warningWithoutReportFollowup) {
+      return { inferredDecision: "request_repair", expectedStatus: "fail", accepted: false };
+    }
+    return { inferredDecision: "accept_with_followups", expectedStatus: "warn", accepted: true };
+  }
+  return { inferredDecision: "accept", expectedStatus: "pass", accepted: true };
+}
+
+export function renderMarkdownSummary({ report, gate }) {
+  const rows = REQUIRED_DIMENSIONS.map((name) => {
+    const dimension = report.dimensions[name];
+    return `| ${escapeCell(name)} | ${dimension.status} | ${dimension.evidence_strength} | ${escapeCell(dimension.summary)} |`;
+  }).join("\n");
+  const evidenceRefs = renderList(report.evidence_refs, "No evidence refs recorded.");
+  const repairs = renderList(report.repair_instructions, "No blocking repair instructions.");
+  const followups = renderList(report.followups, "No follow-ups recorded.");
+
+  return `# Quality Assessment Summary
+
+## Decision
+
+- Report status: ${report.status}
+- Judge decision: ${report.decision}
+- Deterministic gate: ${gate.accepted ? "accepted" : "blocked"}
+- Assessment request: ${report.assessment_request_ref}
+- Live report: ${report.assessed_live_report_ref}
+
+## Dimensions
+
+| Dimension | Status | Evidence Strength | Summary |
+| --- | --- | --- | --- |
+${rows}
+
+## Evidence Refs
+
+${evidenceRefs}
+
+## Repair Instructions
+
+${repairs}
+
+## Follow-Ups
+
+${followups}
+
+## Human Decision
+
+Pending. The judge report and deterministic gate inform acceptance; they do not replace it.
+`;
+}
+
+export function classifyRunHealth({ error, signal }) {
+  if (error) {
+    return {
+      status: "fail",
+      owner: "environment-tooling",
+      phase: "public_cli_execution",
+      failure_class: "process_spawn_failed",
+      summary: error.message
+    };
+  }
+  if (signal) {
+    return {
+      status: "fail",
+      owner: "environment-tooling",
+      phase: "public_cli_execution",
+      failure_class: "process_terminated_by_signal",
+      summary: `Process terminated by ${signal}.`
+    };
+  }
+  return {
+    status: "pass",
+    owner: "none",
+    phase: "public_cli_execution",
+    failure_class: null,
+    summary: "The public CLI process ran to an observable completion."
+  };
+}
+
+export function classifyScenarioStatus({ runHealth, assertions }) {
+  if (runHealth.status !== "pass") return "fail";
+  return assertions.every((item) => item.status === "pass") ? "pass" : "fail";
+}
+
+function validateDimension({ issues, root, name, dimension }) {
+  const field = `dimensions.${name}`;
+  if (!isRecord(dimension)) {
+    issues.push(issue(field, "Required dimension is missing."));
+    return;
+  }
+  requireValue(issues, DIMENSION_STATUSES.has(dimension.status), `${field}.status`, "Unknown dimension status.");
+  requireValue(
+    issues,
+    EVIDENCE_STRENGTHS.has(dimension.evidence_strength),
+    `${field}.evidence_strength`,
+    "Unknown evidence strength."
+  );
+  requireString(issues, dimension.summary, `${field}.summary`);
+  validateEvidenceRefs({ issues, root, refs: dimension.inspected_evidence_refs, field: `${field}.inspected_evidence_refs` });
+  validateFindingList({ issues, root, findings: dimension.findings, field: `${field}.findings` });
+  requireStringArray(issues, dimension.followups, `${field}.followups`);
+
+  if (["pass", "warn"].includes(dimension.status) && !["strong", "medium"].includes(dimension.evidence_strength)) {
+    issues.push(issue(`${field}.evidence_strength`, "Pass or warn requires medium or strong evidence."));
+  }
+  if (
+    ["pass", "warn"].includes(dimension.status) &&
+    (!Array.isArray(dimension.inspected_evidence_refs) || dimension.inspected_evidence_refs.length === 0)
+  ) {
+    issues.push(issue(`${field}.inspected_evidence_refs`, "Pass or warn requires inspected evidence refs."));
+  }
+  if (dimension.status === "warn" && (!Array.isArray(dimension.followups) || dimension.followups.length === 0)) {
+    issues.push(issue(`${field}.followups`, "A warning requires at least one explicit follow-up."));
+  }
+}
+
+function validateFindingList({ issues, root, findings, field }) {
+  if (!Array.isArray(findings)) {
+    issues.push(issue(field, "Findings must be an array."));
+    return;
+  }
+  for (const [index, finding] of findings.entries()) {
+    const itemField = `${field}[${index}]`;
+    if (!isRecord(finding)) {
+      issues.push(issue(itemField, "Finding must be an object."));
+      continue;
+    }
+    requireValue(issues, FINDING_SEVERITIES.has(finding.severity), `${itemField}.severity`, "Unknown finding severity.");
+    requireString(issues, finding.summary, `${itemField}.summary`);
+    validateEvidenceRefs({ issues, root, refs: finding.evidence_refs, field: `${itemField}.evidence_refs` });
+    if (!Array.isArray(finding.evidence_refs) || finding.evidence_refs.length === 0) {
+      issues.push(issue(`${itemField}.evidence_refs`, "A finding requires at least one evidence ref."));
+    }
+  }
+}
+
+function validateEvidenceRefs({ issues, root, refs, field }) {
+  if (!Array.isArray(refs)) {
+    issues.push(issue(field, "Evidence refs must be an array."));
+    return;
+  }
+  for (const [index, ref] of refs.entries()) {
+    if (typeof ref !== "string" || ref.trim() === "") {
+      issues.push(issue(`${field}[${index}]`, "Evidence ref must be a non-empty path."));
+      continue;
+    }
+    const resolved = path.isAbsolute(ref) ? ref : path.join(root, ref);
+    if (!existsSync(resolved)) {
+      issues.push(issue(`${field}[${index}]`, `Evidence ref does not exist: ${ref}.`));
+    }
+  }
+}
+
+function requireString(issues, value, field) {
+  if (typeof value !== "string" || value.trim() === "") {
+    issues.push(issue(field, "A non-empty string is required."));
+  }
+}
+
+function requireStringArray(issues, value, field) {
+  if (!Array.isArray(value) || value.some((item) => typeof item !== "string" || item.trim() === "")) {
+    issues.push(issue(field, "A string array is required."));
+  }
+}
+
+function requireValue(issues, condition, field, message) {
+  if (!condition) issues.push(issue(field, message));
+}
+
+function requireSameStrings(issues, actual, expected, field) {
+  if (!Array.isArray(actual)) return;
+  const actualValues = [...new Set(actual)].sort();
+  const expectedValues = [...new Set(expected)].sort();
+  if (JSON.stringify(actualValues) !== JSON.stringify(expectedValues)) {
+    issues.push(issue(field, `Expected [${expectedValues.join(", ")}], got [${actualValues.join(", ")}].`));
+  }
+}
+
+function issue(field, message) {
+  return { field, message };
+}
+
+function isRecord(value) {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function uniqueStrings(values) {
+  return [...new Set(values.filter((value) => typeof value === "string" && value.trim() !== ""))];
+}
+
+function relativeRef(root, filePath) {
+  return path.relative(root, filePath).split(path.sep).join("/");
+}
+
+function samePath(left, right) {
+  try {
+    return realpathSync(left) === realpathSync(right);
+  } catch {
+    return path.resolve(left) === path.resolve(right);
+  }
+}
+
+function renderList(values, fallback) {
+  return Array.isArray(values) && values.length > 0 ? values.map((value) => `- ${value}`).join("\n") : `- ${fallback}`;
+}
+
+function escapeCell(value) {
+  return String(value).replaceAll("|", "\\|").replaceAll("\n", " ");
+}

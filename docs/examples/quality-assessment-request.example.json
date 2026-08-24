@@ -1,0 +1,65 @@
+{
+  "request_id": "quality-assessment-request-demo",
+  "kind": "quality-assessment-request",
+  "generated_at": "2026-07-10T10:15:21.000Z",
+  "evaluator": {
+    "kind": "skill-agent",
+    "ref": "skill://quality-assessment",
+    "mode": "post-run-outcome-quality",
+    "responsibility": "Assess result quality from repository and acceptance evidence without modifying the implementation."
+  },
+  "brief_ref": "docs/examples/feature-brief.example.md",
+  "live_report_ref": ".agent-flow/reports/live-e2e-<timestamp>.json",
+  "expected_report_ref": ".agent-flow/reports/quality-assessment-<timestamp>.json",
+  "deterministic_check": {
+    "command": "npm run check",
+    "status": "pass",
+    "exit_code": 0,
+    "stdout_excerpt": "18 tests passed; check passed",
+    "stderr_excerpt": ""
+  },
+  "change_detection": {
+    "status": "available",
+    "changed_paths": [
+      "src/cli.mjs",
+      "src/feature-flow.mjs",
+      "test/feature-flow.test.mjs",
+      "scripts/live-e2e.mjs"
+    ]
+  },
+  "required_dimensions": [
+    "traceability_to_brief",
+    "implementation_correctness",
+    "implementation_completeness",
+    "scenario_correctness",
+    "test_adequacy",
+    "maintainability",
+    "security_risk",
+    "performance_regression_risk",
+    "evidence_strength"
+  ],
+  "dimension_rubric": {
+    "traceability_to_brief": ["Map approved criteria and non-goals to inspected behavior."],
+    "implementation_correctness": ["Inspect behavior, edge cases, and deterministic errors."],
+    "implementation_completeness": ["Check every in-scope criterion and explicit follow-up."],
+    "scenario_correctness": ["Use public scenario evidence without private shortcuts."],
+    "test_adequacy": ["Check that tests fail for meaningful regressions."],
+    "maintainability": ["Check local structure, duplication, and temporary workarounds."],
+    "security_risk": ["Inspect secrets, permissions, injection, and unsafe writes."],
+    "performance_regression_risk": ["Bound performance claims to relevant evidence."],
+    "evidence_strength": ["Cite only files and reports actually inspected."]
+  },
+  "evidence_refs": [
+    "docs/examples/feature-brief.example.md",
+    ".agent-flow/reports/live-e2e-<timestamp>.json",
+    "src/cli.mjs",
+    "src/feature-flow.mjs",
+    "test/feature-flow.test.mjs",
+    "scripts/live-e2e.mjs"
+  ],
+  "instructions": [
+    "Use the quality-assessment skill in read-only mode.",
+    "Use not_evaluated instead of guessing when evidence is insufficient.",
+    "Write the JSON report to expected_report_ref and validate it with quality:assess."
+  ]
+}

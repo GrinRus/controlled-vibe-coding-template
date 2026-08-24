@@ -1,0 +1,10 @@
+node_modules/
+.agent-flow/
+article/
+ai-slop-audit.md
+coverage/
+dist/
+*.log
+.env
+.env.*
+.DS_Store

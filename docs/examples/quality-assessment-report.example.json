@@ -1,0 +1,105 @@
+{
+  "report_id": "quality-assessment-demo",
+  "kind": "quality-assessment-report",
+  "generated_at": "2026-07-10T10:20:00.000Z",
+  "evaluator": {
+    "kind": "skill-agent",
+    "ref": "skill://quality-assessment",
+    "mode": "post-run-outcome-quality"
+  },
+  "assessment_request_ref": ".agent-flow/reports/quality-assessment-request-<timestamp>.json",
+  "assessed_live_report_ref": ".agent-flow/reports/live-e2e-<timestamp>.json",
+  "status": "pass",
+  "decision": "accept",
+  "dimensions": {
+    "traceability_to_brief": {
+      "status": "pass",
+      "evidence_strength": "strong",
+      "summary": "The repeated flags and omitted defaults map to the approved generator criteria; saved searches remain demo content rather than product scope.",
+      "inspected_evidence_refs": ["docs/examples/feature-brief.example.md", "src/cli.mjs"],
+      "findings": [],
+      "followups": []
+    },
+    "implementation_correctness": {
+      "status": "pass",
+      "evidence_strength": "strong",
+      "summary": "The CLI accumulates every repeated value, preserves defaults for empty arrays, and rejects invalid flags.",
+      "inspected_evidence_refs": ["src/cli.mjs", "src/feature-flow.mjs", "test/feature-flow.test.mjs"],
+      "findings": [],
+      "followups": []
+    },
+    "implementation_completeness": {
+      "status": "pass",
+      "evidence_strength": "strong",
+      "summary": "Every in-scope criterion is implemented without dashboard, persistence, sharing, permissions, storage, or new dependencies.",
+      "inspected_evidence_refs": ["docs/examples/implementation-request.example.md", "src/feature-flow.mjs", "package.json"],
+      "findings": [],
+      "followups": []
+    },
+    "scenario_correctness": {
+      "status": "pass",
+      "evidence_strength": "strong",
+      "summary": "The local black-box runner invokes the public CLI and asserts every supplied constraint and non-goal.",
+      "inspected_evidence_refs": ["scripts/live-e2e.mjs", "src/cli.mjs"],
+      "findings": [],
+      "followups": []
+    },
+    "test_adequacy": {
+      "status": "pass",
+      "evidence_strength": "strong",
+      "summary": "Library and spawned-CLI tests cover explicit lists, every repeated value, omitted defaults, and unknown flags.",
+      "inspected_evidence_refs": ["test/feature-flow.test.mjs"],
+      "findings": [],
+      "followups": []
+    },
+    "maintainability": {
+      "status": "pass",
+      "evidence_strength": "strong",
+      "summary": "The change follows the existing parser, builder, renderer, runner, and report-gate boundaries without temporary code.",
+      "inspected_evidence_refs": ["src/cli.mjs", "src/feature-flow.mjs", "scripts/quality-core.mjs"],
+      "findings": [],
+      "followups": []
+    },
+    "security_risk": {
+      "status": "pass",
+      "evidence_strength": "medium",
+      "summary": "The bounded local CLI demo performs no network, credential, privileged, or shell-interpolated operation.",
+      "inspected_evidence_refs": ["src/cli.mjs", "scripts/live-e2e.mjs", "package.json"],
+      "findings": [],
+      "followups": []
+    },
+    "performance_regression_risk": {
+      "status": "pass",
+      "evidence_strength": "medium",
+      "summary": "The bounded claim is limited to linear parsing and rendering in a small dependency-free CLI path.",
+      "inspected_evidence_refs": ["src/cli.mjs", "src/feature-flow.mjs"],
+      "findings": [],
+      "followups": []
+    },
+    "evidence_strength": {
+      "status": "pass",
+      "evidence_strength": "strong",
+      "summary": "The judge inspected the approved brief, public scenario report, implementation, tests, and validation sources.",
+      "inspected_evidence_refs": ["docs/examples/feature-brief.example.md", "test/feature-flow.test.mjs", "scripts/quality-core.mjs"],
+      "findings": [],
+      "followups": []
+    }
+  },
+  "gap_report": {
+    "not_evaluated_dimensions": [],
+    "weak_signal_dimensions": []
+  },
+  "findings": [],
+  "repair_instructions": [],
+  "followups": [],
+  "evidence_refs": [
+    "docs/examples/feature-brief.example.md",
+    "docs/examples/implementation-request.example.md",
+    "src/cli.mjs",
+    "src/feature-flow.mjs",
+    "test/feature-flow.test.mjs",
+    "scripts/live-e2e.mjs",
+    "scripts/quality-core.mjs",
+    "package.json"
+  ]
+}

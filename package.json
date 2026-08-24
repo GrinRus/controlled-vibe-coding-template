@@ -1,0 +1,18 @@
+{
+  "name": "controlled-vibe-coding-template",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "A portable template for controlled vibe coding with SWE agents.",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "check": "node scripts/check.mjs",
+    "test": "node --test",
+    "live:e2e": "node scripts/live-e2e.mjs",
+    "quality:prepare": "node scripts/quality-assess.mjs prepare",
+    "quality:assess": "node scripts/quality-assess.mjs assess",
+    "demo": "node src/cli.mjs brief --idea \"Add saved searches\" --persona \"power user\" --outcome \"reuse frequent search filters\" --constraint \"Keep the first slice local\" --non-goal \"Do not add sharing\""
+  }
+}
