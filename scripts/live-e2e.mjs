@@ -41,11 +41,11 @@ const result = spawnSync(command[0], command.slice(1), {
   encoding: "utf8"
 });
 const stdout = String(result.stdout ?? "");
-const stderr = String(result.stderr ?? result.error?.message ?? "");
 const runHealth = classifyRunHealth({ error: result.error, signal: result.signal });
+const exitCode = runHealth.status === "pass" ? result.status : null;
 
-const assertions = [
-  assertion("process_exit_zero", result.status === 0),
+const assertions = runHealth.status === "pass" ? [
+  assertion("process_exit_zero", exitCode === 0),
   assertion("stdout_has_problem_statement", stdout.includes("## Problem Statement")),
   assertion("stdout_has_acceptance_criteria", stdout.includes("## Acceptance Criteria")),
   assertion("stdout_has_evidence_plan", stdout.includes("## Evidence Plan")),
@@ -61,8 +61,8 @@ const assertions = [
     "stdout_preserves_non_goal_order",
     appearsInOrder(stdout, ["Do not add sharing or permissions", "Do not add server persistence"])
   ),
-  assertion("stderr_empty", stderr.trim().length === 0)
-];
+  assertion("stderr_empty", String(result.stderr ?? "").trim().length === 0)
+] : [];
 
 const scenarioStatus = classifyScenarioStatus({ runHealth, assertions });
 const report = {
@@ -79,10 +79,8 @@ const report = {
   step_journal: [
     {
       step: "run_public_cli",
-      status: result.status === 0 ? "pass" : "fail",
-      exit_code: result.status,
-      stdout_excerpt: stdout.slice(0, 1200),
-      stderr_excerpt: stderr.slice(0, 1200)
+      status: exitCode === 0 ? "pass" : "fail",
+      exit_code: exitCode
     },
     {
       step: "inspect_user_visible_output",
@@ -102,7 +100,7 @@ const reportPath = path.join(reportDir, `${runId}.json`);
 writeFileSync(reportPath, `${JSON.stringify(report, null, 2)}\n`);
 
 console.log(`live E2E ${scenarioStatus}`);
-console.log(reportPath);
+console.log(path.relative(root, reportPath).split(path.sep).join("/"));
 
 if (scenarioStatus !== "pass") {
   process.exit(1);

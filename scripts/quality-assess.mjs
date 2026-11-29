@@ -29,7 +29,7 @@ function prepare(flags) {
   const liveContract = validateLiveReportContract(liveReport);
   if (!liveContract.ok) {
     const details = liveContract.issues.map((item) => `- ${item.field}: ${item.message}`).join("\n");
-    throw new Error(`Quality assessment is blocked: the live E2E report contract is invalid.\n${details}`);
+    throw new Error(`Quality assessment is blocked: the live E2E report contract is invalid. Rerun npm run live:e2e.\n${details}`);
   }
   const scenarioStatus = liveReport.scenario_status;
 

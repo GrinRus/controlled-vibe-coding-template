@@ -18,6 +18,8 @@ import {
 
 const repoRoot = path.resolve(import.meta.dirname, "..");
 const scriptPath = path.join(repoRoot, "scripts", "quality-assess.mjs");
+const liveScriptPath = path.join(repoRoot, "scripts", "live-e2e.mjs");
+const privateDiagnostic = "/synthetic/local/private/diagnostic";
 const tempRoots = [];
 
 after(() => {
@@ -36,14 +38,15 @@ test("classifyRunHealth separates observable scenario failures from infrastructu
     }),
     "fail"
   );
-  const unhealthy = classifyRunHealth({ error: new Error("spawn failed"), signal: null });
+  const unhealthy = classifyRunHealth({ error: new Error(`spawn failed: ${privateDiagnostic}`), signal: null });
   assert.deepEqual(unhealthy, {
     status: "fail",
     owner: "environment-tooling",
     phase: "public_cli_execution",
     failure_class: "process_spawn_failed",
-    summary: "spawn failed"
+    summary: "The runner could not collect a complete result from the public CLI process."
   });
+  assert.equal(unhealthy.summary.includes(privateDiagnostic), false);
   assert.equal(classifyScenarioStatus({ runHealth: unhealthy, assertions: [] }), "not_evaluated");
 });
 
@@ -58,6 +61,81 @@ test("validateLiveReportContract rejects legacy and contradictory run evidence",
   assert.ok(legacy.issues.some((item) => /not_evaluated/u.test(item.message)));
 });
 
+test("validateLiveReportContract accepts complete passing, failing, and unobserved runs", () => {
+  for (const liveReport of [
+    buildLiveReport(),
+    buildLiveReport({ scenarioStatus: "fail", exitCode: 1 }),
+    buildLiveReport({ scenarioStatus: "fail" }),
+    buildLiveReport({ runHealthStatus: "fail", scenarioStatus: "not_evaluated" })
+  ]) {
+    const validation = validateLiveReportContract(liveReport);
+    assert.equal(validation.ok, true, JSON.stringify(validation.issues));
+  }
+});
+
+test("validateLiveReportContract rejects incomplete or inconsistent passing evidence", () => {
+  const scenarios = [
+    ["missing command", { command: undefined }, "command"],
+    ["empty command", { command: [] }, "command"],
+    ["invalid time", { started_at: "not a timestamp" }, "started_at"],
+    ["reversed times", { finished_at: "2026-07-10T01:01:00.000Z" }, "finished_at"],
+    ["missing journal", { step_journal: undefined }, "step_journal"],
+    ["missing execution", { step_journal: [buildLiveReport().step_journal[1]] }, "step_journal"],
+    ["reversed journal", { step_journal: buildLiveReport().step_journal.reverse() }, "step_journal"],
+    ["conflicting status", { status: "fail" }, "status"]
+  ];
+  for (const [label, overrides, field] of scenarios) {
+    const validation = validateLiveReportContract({ ...buildLiveReport(), ...overrides });
+    assert.equal(validation.ok, false, label);
+    assert.ok(validation.issues.some((item) => item.field === field), label);
+  }
+
+  const changedAssertion = buildLiveReport();
+  changedAssertion.step_journal[1].assertions[1].status = "fail";
+  const missingAssertions = buildLiveReport();
+  missingAssertions.step_journal[1].assertions = [];
+  const falseExecution = buildLiveReport();
+  falseExecution.step_journal[0].exit_code = 1;
+  const copiedDiagnostics = buildLiveReport();
+  copiedDiagnostics.step_journal[0].stderr_excerpt = privateDiagnostic;
+  const falselyObserved = buildLiveReport({ runHealthStatus: "fail", scenarioStatus: "not_evaluated" });
+  falselyObserved.step_journal[1].assertions = [{ name: "output_correct", status: "pass" }];
+
+  for (const [report, message] of [
+    [changedAssertion, /Assertion results must agree/u],
+    [missingAssertions, /exit assertion/u],
+    [falseExecution, /Status must match the exit code/u],
+    [copiedDiagnostics, /Raw subprocess output/u],
+    [falselyObserved, /must not claim evaluated assertions/u]
+  ]) {
+    const validation = validateLiveReportContract(report);
+    assert.equal(validation.ok, false);
+    assert.ok(validation.issues.some((item) => message.test(item.message)), JSON.stringify(validation.issues));
+  }
+});
+
+test("live CLI writes a useful failure report without retaining subprocess streams", () => {
+  const root = makeTempRoot();
+  writeFixtureFile(root, "src/cli.mjs", [
+    `console.log(${JSON.stringify(privateDiagnostic)});`,
+    `console.error(${JSON.stringify(privateDiagnostic)});`,
+    "process.exitCode = 1;"
+  ].join("\n"));
+  const run = spawnSync(process.execPath, [liveScriptPath], { cwd: root, encoding: "utf8" });
+  assert.equal(run.status, 1, run.stderr);
+  assert.match(run.stdout, /live E2E fail/u);
+  const reportRef = run.stdout.trim().split("\n").at(-1);
+  assert.match(reportRef, /^\.agent-flow\/reports\/live-e2e-\d+\.json$/u);
+  const json = readFileSync(path.join(root, reportRef), "utf8");
+  assert.equal(json.includes(privateDiagnostic), false);
+  const report = JSON.parse(json);
+  assert.equal(report.run_health.status, "pass");
+  assert.equal(report.scenario_status, "fail");
+  assert.deepEqual(report.step_journal[0], { step: "run_public_cli", status: "fail", exit_code: 1 });
+  assert.ok(report.step_journal[1].assertions.some((item) => item.name === "stderr_empty" && item.status === "fail"));
+  assert.deepEqual(validateLiveReportContract(report), { ok: true, issues: [] });
+});
+
 test("buildAssessmentRequest contains the judge rubric without quality verdicts", () => {
   const request = buildAssessmentRequest({
     timestamp: "20260710010101",
@@ -65,7 +143,7 @@ test("buildAssessmentRequest contains the judge rubric without quality verdicts"
     briefRef: "docs/brief.md",
     liveReportRef: ".agent-flow/reports/live-e2e.json",
     liveEvidenceRefs: ["src/cli.mjs"],
-    checkResult: { status: "pass", exitCode: 0, stdoutExcerpt: "ok", stderrExcerpt: "" },
+    checkResult: { status: "pass", exitCode: 0, stdoutExcerpt: privateDiagnostic, stderrExcerpt: privateDiagnostic },
     changeDetectionStatus: "available",
     changedPaths: ["scripts/quality-assess.mjs"]
   });
@@ -73,6 +151,8 @@ test("buildAssessmentRequest contains the judge rubric without quality verdicts"
   assert.deepEqual(request.required_dimensions, REQUIRED_DIMENSIONS);
   assert.equal(request.schema_version, REPORT_SCHEMA_VERSION);
   assert.equal(request.evaluator.ref, "skill://quality-assessment");
+  assert.deepEqual(request.deterministic_check, { command: "npm run check", status: "pass", exit_code: 0 });
+  assert.equal(JSON.stringify(request).includes(privateDiagnostic), false);
   assert.equal(JSON.stringify(request).includes('"status":true'), false);
   assert.equal(JSON.stringify(request).includes('"status":"pass"'), true);
   assert.equal(request.expected_report_ref, ".agent-flow/reports/quality-assessment-20260710010101.json");
@@ -102,6 +182,14 @@ test("validateAssessmentReport rejects missing dimensions and missing evidence r
   assert.equal(validation.ok, false);
   assert.ok(validation.issues.some((item) => item.field === "dimensions.test_adequacy"));
   assert.ok(validation.issues.some((item) => /missing-evidence/u.test(item.message)));
+});
+
+test("validateAssessmentReport rejects a passing verdict backed by contradictory live evidence", () => {
+  const fixture = createFixture();
+  fixture.liveReport.step_journal[1].assertions[1].status = "fail";
+  const validation = validateAssessmentReport(fixture.validationInput(buildReport(fixture)));
+  assert.equal(validation.ok, false);
+  assert.ok(validation.issues.some((item) => item.field.startsWith("assessed_live_report_ref.step_journal")));
 });
 
 test("not_evaluated evidence produces a valid blocking decision", () => {
@@ -201,6 +289,15 @@ test("quality prepare fails before judging missing or untrusted live evidence", 
   result = runScript(scenarioRoot, ["prepare"]);
   assert.equal(result.status, 1);
   assert.match(result.stderr, /public live E2E scenario did not pass/);
+
+  const contradiction = buildLiveReport();
+  contradiction.step_journal[1].assertions[1].status = "fail";
+  writeJson(path.join(scenarioRoot, ".agent-flow/reports/live-e2e-contradictory.json"), contradiction);
+  result = runScript(scenarioRoot, ["prepare", "--live-report", ".agent-flow/reports/live-e2e-contradictory.json"]);
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /Rerun npm run live:e2e/u);
+  assert.match(result.stderr, /Assertion results must agree/u);
+  assert.equal(result.stdout.includes("assessment_requested"), false);
 });
 
 test("quality prepare blocks failed checks and creates a request after passing checks", () => {
@@ -332,13 +429,31 @@ function writeJson(filePath, value) {
   writeFileSync(filePath, `${JSON.stringify(value, null, 2)}\n`);
 }
 
-function buildLiveReport({ runHealthStatus = "pass", scenarioStatus = "pass", evidenceRefs = [] } = {}) {
+function buildLiveReport({ runHealthStatus = "pass", scenarioStatus = "pass", exitCode = 0, evidenceRefs = [] } = {}) {
+  const healthy = runHealthStatus === "pass";
+  const exitStatus = healthy && exitCode === 0 ? "pass" : "fail";
   return {
     schema_version: REPORT_SCHEMA_VERSION,
+    report_id: "live-e2e-fixture",
     kind: "live-e2e-report",
     status: scenarioStatus,
     scenario_status: scenarioStatus,
+    public_surface: "CLI",
+    command: ["src/cli.mjs", "brief"],
+    started_at: "2026-07-10T01:01:01.000Z",
+    finished_at: "2026-07-10T01:01:02.000Z",
     run_health: { status: runHealthStatus },
+    step_journal: [
+      { step: "run_public_cli", status: exitStatus, exit_code: healthy ? exitCode : null },
+      {
+        step: "inspect_user_visible_output",
+        status: scenarioStatus,
+        assertions: healthy ? [
+          { name: "process_exit_zero", status: exitStatus },
+          { name: "output_correct", status: scenarioStatus }
+        ] : []
+      }
+    ],
     provenance: {
       git: {
         commit: "0123456789abcdef",

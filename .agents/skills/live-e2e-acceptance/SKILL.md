@@ -24,7 +24,7 @@ Use this skill when deterministic checks are not enough to accept a result.
 4. Execute the scenario without private shortcuts.
 5. Record:
    - command or interaction steps;
-   - observed output;
+   - observed results; keep raw subprocess output and diagnostics out of saved artifacts;
    - assertions;
    - run health, including owner when failed;
    - `scenario_status: not_evaluated` when run health failed;
@@ -46,6 +46,7 @@ Use this skill when deterministic checks are not enough to accept a result.
    - evidence strength.
 8. When that optional gate is used, invoke the read-only `quality-assessment` skill, validate its
    report, and keep the final human decision separate from the judge recommendation.
+   Record the human decision with `docs/templates/acceptance-report.md` when a durable handoff is needed.
 
 ## Output
 

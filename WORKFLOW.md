@@ -153,6 +153,8 @@ The template command is a local black-box CLI acceptance run. A real project may
 deployed CLI, API, browser, or integration scenario. In every case, use public interfaces, record a
 step journal, and write versioned evidence under `.agent-flow/`. Record Git/runtime provenance
 without machine-local absolute paths or secrets.
+The demo uses subprocess stdout and stderr only to evaluate assertions; its artifacts keep the
+command, exit code, assertion outcomes, and fixed diagnostic summaries, not raw streams.
 
 Keep execution trust separate from the observed result:
 

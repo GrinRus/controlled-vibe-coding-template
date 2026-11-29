@@ -68,7 +68,8 @@ npm run live:e2e -> pass
 The versioned report records the Git commit, working-tree state, runtime version/platform, separate
 run health, and `scenario_status`. An unhealthy run uses `scenario_status: not_evaluated`; it is not
 evidence of a product failure. The public CLI assertions also verify the order of every repeated
-constraint and non-goal.
+constraint and non-goal. The journal stores the recorded exit code and assertion results, not raw
+subprocess output. Rerun the scenario if the report is incomplete or its statuses disagree.
 
 Decision:
 

@@ -5,8 +5,9 @@ complex, risky, or repeatedly repaired slice benefits from an independent semant
 verdict is written by the read-only `quality-assessment` skill; the Node.js script validates its
 shape and evidence refs.
 
-Quality requests and reports use the same `schema_version` as the live evidence. Legacy runtime
-artifacts without the current version are rejected with an instruction to rerun the public scenario.
+Quality requests and reports use the same `schema_version` as the live evidence. Rerun the public
+scenario if a report is from an older version or draft, incomplete, or internally contradictory.
+The request records deterministic command status and exit code without copying raw process output.
 
 ## Commands
 

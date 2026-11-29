@@ -85,9 +85,7 @@ export function buildAssessmentRequest(options) {
     deterministic_check: {
       command: "npm run check",
       status: options.checkResult.status,
-      exit_code: options.checkResult.exitCode,
-      stdout_excerpt: options.checkResult.stdoutExcerpt,
-      stderr_excerpt: options.checkResult.stderrExcerpt
+      exit_code: options.checkResult.exitCode
     },
     change_detection: {
       status: options.changeDetectionStatus,
@@ -142,7 +140,7 @@ export function validateAssessmentReport({ root, report, request, liveReport }) 
   );
   requireValue(
     issues,
-    liveReport.kind === "live-e2e-report",
+    liveReport?.kind === "live-e2e-report",
     "assessed_live_report_ref",
     "Referenced live evidence must be a live-e2e-report."
   );
@@ -234,10 +232,10 @@ export function validateAssessmentReport({ root, report, request, liveReport }) 
   );
   requireSameStrings(issues, gapReport.weak_signal_dimensions, actualWeakSignal, "gap_report.weak_signal_dimensions");
 
-  if (liveReport.run_health?.status !== "pass") {
+  if (liveReport?.run_health?.status !== "pass") {
     issues.push(issue("assessed_live_report_ref", "Quality cannot be assessed from an unhealthy run."));
   }
-  if ((liveReport.scenario_status ?? liveReport.status) !== "pass") {
+  if (liveReport?.scenario_status !== "pass") {
     issues.push(issue("assessed_live_report_ref", "Quality cannot be accepted when the public scenario failed."));
   }
 
@@ -346,7 +344,7 @@ export function classifyRunHealth({ error, signal }) {
       owner: "environment-tooling",
       phase: "public_cli_execution",
       failure_class: "process_spawn_failed",
-      summary: error.message
+      summary: "The runner could not collect a complete result from the public CLI process."
     };
   }
   if (signal) {
@@ -355,7 +353,7 @@ export function classifyRunHealth({ error, signal }) {
       owner: "environment-tooling",
       phase: "public_cli_execution",
       failure_class: "process_terminated_by_signal",
-      summary: `Process terminated by ${signal}.`
+      summary: "The public CLI process was terminated by a signal."
     };
   }
   return {
@@ -369,7 +367,7 @@ export function classifyRunHealth({ error, signal }) {
 
 export function classifyScenarioStatus({ runHealth, assertions }) {
   if (runHealth.status !== "pass") return "not_evaluated";
-  return assertions.every((item) => item.status === "pass") ? "pass" : "fail";
+  return assertions.length > 0 && assertions.every((item) => item.status === "pass") ? "pass" : "fail";
 }
 
 export function validateLiveReportContract(report) {
@@ -381,25 +379,41 @@ export function validateLiveReportContract(report) {
     `Live report must use schema version ${REPORT_SCHEMA_VERSION}; rerun npm run live:e2e.`
   );
   requireValue(issues, report?.kind === "live-e2e-report", "kind", "Expected live-e2e-report.");
+  requireString(issues, report?.report_id, "report_id");
+  requireString(issues, report?.public_surface, "public_surface");
+  requireStringArray(issues, report?.command, "command");
+  requireValue(issues, report?.command?.length > 0, "command", "Record the public command as an argument list.");
+  requireStringArray(issues, report?.evidence_refs, "evidence_refs");
+
+  const startedAt = liveTimestamp(issues, report?.started_at, "started_at");
+  const finishedAt = liveTimestamp(issues, report?.finished_at, "finished_at");
+  if (startedAt !== null && finishedAt !== null) {
+    requireValue(issues, finishedAt >= startedAt, "finished_at", "The run cannot finish before it starts.");
+  }
+
+  const runHealth = report?.run_health?.status;
+  const scenarioStatus = report?.scenario_status;
   requireValue(
     issues,
-    RUN_HEALTH_STATUSES.has(report?.run_health?.status),
+    RUN_HEALTH_STATUSES.has(runHealth),
     "run_health.status",
     "Run health must be pass or fail."
   );
   requireValue(
     issues,
-    SCENARIO_STATUSES.has(report?.scenario_status),
+    SCENARIO_STATUSES.has(scenarioStatus),
     "scenario_status",
     "Scenario status must be pass, fail, or not_evaluated."
   );
-  if (report?.run_health?.status !== "pass") {
+  requireValue(issues, report?.status === scenarioStatus, "status", "Status must match scenario_status.");
+  if (RUN_HEALTH_STATUSES.has(runHealth)) {
     requireValue(
       issues,
-      report?.scenario_status === "not_evaluated",
+      (runHealth === "fail") === (scenarioStatus === "not_evaluated"),
       "scenario_status",
-      "An unhealthy run requires scenario_status not_evaluated."
+      "An unhealthy run must be not_evaluated; a healthy run must be pass or fail."
     );
+    validateLiveJournal(issues, report?.step_journal, { runHealth, scenarioStatus });
   }
 
   const workingTree = report?.provenance?.git?.working_tree;
@@ -417,6 +431,79 @@ export function validateLiveReportContract(report) {
   requireString(issues, report?.provenance?.runtime?.arch, "provenance.runtime.arch");
 
   return { ok: issues.length === 0, issues };
+}
+
+function liveTimestamp(issues, value, field) {
+  const parsed = typeof value === "string" ? Date.parse(value) : NaN;
+  if (Number.isFinite(parsed) && new Date(parsed).toISOString() === value) return parsed;
+  issues.push(issue(field, "Record an ISO UTC timestamp."));
+  return null;
+}
+
+function validateLiveJournal(issues, steps, { runHealth, scenarioStatus }) {
+  if (!Array.isArray(steps) || steps.some((step) => !isRecord(step))) {
+    issues.push(issue("step_journal", "Record the public execution and observation steps."));
+    return;
+  }
+
+  const byName = new Map();
+  for (const [index, step] of steps.entries()) {
+    const field = `step_journal[${index}]`;
+    requireString(issues, step.step, `${field}.step`);
+    requireValue(issues, !byName.has(step.step), `${field}.step`, "Repeated step name.");
+    requireValue(issues, SCENARIO_STATUSES.has(step.status), `${field}.status`, "Invalid step status.");
+    requireValue(
+      issues,
+      !Object.hasOwn(step, "stdout_excerpt") && !Object.hasOwn(step, "stderr_excerpt"),
+      field,
+      "Raw subprocess output must not be stored in live evidence."
+    );
+    byName.set(step.step, step);
+  }
+
+  const execution = byName.get("run_public_cli");
+  const observation = byName.get("inspect_user_visible_output");
+  if (!execution || !observation) {
+    issues.push(issue("step_journal", "Required execution or observation step is missing."));
+    return;
+  }
+  requireValue(issues, steps.indexOf(execution) < steps.indexOf(observation), "step_journal", "Observation must follow execution.");
+  const healthy = runHealth === "pass";
+  const exitCode = execution.exit_code;
+  const exitStatus = exitCode === 0 ? "pass" : "fail";
+  requireValue(
+    issues,
+    healthy ? Number.isInteger(exitCode) && exitCode >= 0 : exitCode === null,
+    "step_journal.run_public_cli.exit_code",
+    "A healthy run requires an exit code; an unhealthy run has an unobserved result (null)."
+  );
+  requireValue(issues, execution.status === exitStatus, "step_journal.run_public_cli.status", "Status must match the exit code.");
+  requireValue(issues, observation.status === scenarioStatus, "step_journal.inspect_user_visible_output.status", "Status must match scenario_status.");
+  if (scenarioStatus === "pass") {
+    requireValue(issues, steps.every((step) => step.status === "pass"), "step_journal", "A passing run requires all steps to pass.");
+  }
+
+  const assertions = observation.assertions;
+  const field = "step_journal.inspect_user_visible_output.assertions";
+  const hasValidAssertions = Array.isArray(assertions) && assertions.every((item) =>
+    isRecord(item) && typeof item.name === "string" && item.name.trim() !== "" && RUN_HEALTH_STATUSES.has(item.status)
+  );
+  if (!hasValidAssertions) {
+    issues.push(issue(field, "Record named assertions with pass or fail status."));
+    return;
+  }
+  requireValue(issues, new Set(assertions.map((item) => item.name)).size === assertions.length, field, "Repeated assertion name.");
+  if (healthy) {
+    requireValue(issues, assertions.find((item) => item.name === "process_exit_zero")?.status === exitStatus, field, "The exit assertion must match the public CLI exit code.");
+    requireValue(
+      issues,
+      classifyScenarioStatus({ runHealth: { status: runHealth }, assertions }) === scenarioStatus,
+      field,
+      "Assertion results must agree with scenario_status."
+    );
+  } else {
+    requireValue(issues, assertions.length === 0, field, "An unhealthy run must not claim evaluated assertions.");
+  }
 }
 
 function validateDimension({ issues, root, name, dimension }) {

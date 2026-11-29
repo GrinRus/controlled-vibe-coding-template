@@ -31,6 +31,7 @@ Use this skill only after `npm run quality:prepare` creates a request under `.ag
    - `block` when a required dimension cannot be evaluated.
 8. Write the report to `expected_report_ref` from the request.
 9. Run `npm run quality:assess -- --report <expected_report_ref>` to validate the contract and render Markdown.
+   Leave the final decision to the human; see `docs/templates/acceptance-report.md` for the handoff.
 
 ## Report Shape
 
