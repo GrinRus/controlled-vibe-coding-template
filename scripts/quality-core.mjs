@@ -3,6 +3,27 @@ import path from "node:path";
 
 export const REPORT_SCHEMA_VERSION = 1;
 
+export const LIVE_CLI_CONSTRAINTS = Object.freeze([
+  "Keep the first slice local to the template CLI",
+  "Expose constraints in the generated brief"
+]);
+export const LIVE_CLI_NON_GOALS = Object.freeze([
+  "Do not add sharing or permissions",
+  "Do not add server persistence"
+]);
+export const LIVE_CLI_COMMAND = Object.freeze([
+  "src/cli.mjs",
+  "brief",
+  "--idea",
+  "Add saved searches to the analytics dashboard",
+  "--persona",
+  "analyst",
+  "--outcome",
+  "reuse frequent filters without rebuilding them",
+  ...LIVE_CLI_CONSTRAINTS.flatMap((value) => ["--constraint", value]),
+  ...LIVE_CLI_NON_GOALS.flatMap((value) => ["--non-goal", value])
+]);
+
 export const LIVE_CLI_ASSERTIONS = Object.freeze({
   exitZero: "process_exit_zero",
   problemStatement: "stdout_has_problem_statement",
@@ -77,6 +98,20 @@ const BLOCKING_FINDING_SEVERITIES = new Set(["high", "blocker"]);
 const SCENARIO_STATUSES = new Set(["pass", "fail", "not_evaluated"]);
 const RUN_HEALTH_STATUSES = new Set(["pass", "fail"]);
 const WORKING_TREE_STATUSES = new Set(["clean", "dirty", "unavailable"]);
+const LIVE_RUN_HEALTH = Object.freeze({
+  completed: Object.freeze({
+    status: "pass", owner: "none", phase: "public_cli_execution", failure_class: null,
+    summary: "The public CLI process ran to an observable completion."
+  }),
+  runnerError: Object.freeze({
+    status: "fail", owner: "environment-tooling", phase: "public_cli_execution", failure_class: "process_spawn_failed",
+    summary: "The runner could not collect a complete result from the public CLI process."
+  }),
+  signal: Object.freeze({
+    status: "fail", owner: "environment-tooling", phase: "public_cli_execution", failure_class: "process_terminated_by_signal",
+    summary: "The public CLI process was terminated by a signal."
+  })
+});
 
 export function buildAssessmentRequest(options) {
   const requestId = `quality-assessment-request-${options.timestamp}`;
@@ -352,31 +387,9 @@ Pending. The judge report and deterministic gate inform acceptance; they do not 
 }
 
 export function classifyRunHealth({ error, signal }) {
-  if (error) {
-    return {
-      status: "fail",
-      owner: "environment-tooling",
-      phase: "public_cli_execution",
-      failure_class: "process_spawn_failed",
-      summary: "The runner could not collect a complete result from the public CLI process."
-    };
-  }
-  if (signal) {
-    return {
-      status: "fail",
-      owner: "environment-tooling",
-      phase: "public_cli_execution",
-      failure_class: "process_terminated_by_signal",
-      summary: "The public CLI process was terminated by a signal."
-    };
-  }
-  return {
-    status: "pass",
-    owner: "none",
-    phase: "public_cli_execution",
-    failure_class: null,
-    summary: "The public CLI process ran to an observable completion."
-  };
+  if (error) return { ...LIVE_RUN_HEALTH.runnerError };
+  if (signal) return { ...LIVE_RUN_HEALTH.signal };
+  return { ...LIVE_RUN_HEALTH.completed };
 }
 
 export function classifyScenarioStatus({ runHealth, assertions }) {
@@ -394,9 +407,14 @@ export function validateLiveReportContract(report) {
   );
   requireValue(issues, report?.kind === "live-e2e-report", "kind", "Expected live-e2e-report.");
   requireString(issues, report?.report_id, "report_id");
-  requireString(issues, report?.public_surface, "public_surface");
-  requireStringArray(issues, report?.command, "command");
-  requireValue(issues, report?.command?.length > 0, "command", "Record the public command as an argument list.");
+  requireValue(issues, report?.public_surface === "CLI", "public_surface", "Expected the stock public CLI scenario.");
+  requireValue(
+    issues,
+    Array.isArray(report?.command) && report.command.length === LIVE_CLI_COMMAND.length &&
+      LIVE_CLI_COMMAND.every((arg, index) => report.command[index] === arg),
+    "command",
+    "The recorded command and arguments must match the stock public CLI scenario."
+  );
   requireStringArray(issues, report?.evidence_refs, "evidence_refs");
   requireValue(issues, report?.evidence_refs?.length > 0, "evidence_refs", "Record at least one supporting evidence ref.");
 
@@ -414,6 +432,16 @@ export function validateLiveReportContract(report) {
     "run_health.status",
     "Run health must be pass or fail."
   );
+  if (RUN_HEALTH_STATUSES.has(runHealth)) {
+    requireValue(
+      issues,
+      Object.values(LIVE_RUN_HEALTH).some((observation) =>
+        Object.entries(observation).every(([key, value]) => report.run_health[key] === value)
+      ),
+      "run_health",
+      "Run health must use the complete stock observation without raw diagnostics."
+    );
+  }
   requireValue(
     issues,
     SCENARIO_STATUSES.has(scenarioStatus),
@@ -438,9 +466,13 @@ export function validateLiveReportContract(report) {
     "provenance.git.working_tree",
     "Working tree status must be clean, dirty, or unavailable."
   );
-  if (workingTree !== "unavailable") {
-    requireString(issues, report?.provenance?.git?.commit, "provenance.git.commit");
-  }
+  const commit = report?.provenance?.git?.commit;
+  requireValue(
+    issues,
+    workingTree === "unavailable" ? commit === null : typeof commit === "string" && /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/u.test(commit),
+    "provenance.git.commit",
+    "Record a Git object ID, or null when Git provenance is unavailable."
+  );
   requireString(issues, report?.provenance?.runtime?.node_version, "provenance.runtime.node_version");
   requireString(issues, report?.provenance?.runtime?.platform, "provenance.runtime.platform");
   requireString(issues, report?.provenance?.runtime?.arch, "provenance.runtime.arch");

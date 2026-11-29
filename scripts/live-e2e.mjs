@@ -5,6 +5,9 @@ import path from "node:path";
 import process from "node:process";
 import {
   LIVE_CLI_ASSERTIONS as checks,
+  LIVE_CLI_COMMAND,
+  LIVE_CLI_CONSTRAINTS,
+  LIVE_CLI_NON_GOALS,
   REPORT_SCHEMA_VERSION,
   classifyRunHealth,
   classifyScenarioStatus
@@ -15,29 +18,10 @@ const reportDir = path.join(root, ".agent-flow", "reports");
 mkdirSync(reportDir, { recursive: true });
 
 const runId = `live-e2e-${timestamp()}`;
-const command = [
-  process.execPath,
-  "src/cli.mjs",
-  "brief",
-  "--idea",
-  "Add saved searches to the analytics dashboard",
-  "--persona",
-  "analyst",
-  "--outcome",
-  "reuse frequent filters without rebuilding them",
-  "--constraint",
-  "Keep the first slice local to the template CLI",
-  "--constraint",
-  "Expose constraints in the generated brief",
-  "--non-goal",
-  "Do not add sharing or permissions",
-  "--non-goal",
-  "Do not add server persistence"
-];
 
 const startedAt = new Date().toISOString();
 const provenance = collectProvenance();
-const result = spawnSync(command[0], command.slice(1), {
+const result = spawnSync(process.execPath, LIVE_CLI_COMMAND, {
   cwd: root,
   encoding: "utf8"
 });
@@ -50,18 +34,12 @@ const assertions = runHealth.status === "pass" ? [
   assertion(checks.problemStatement, stdout.includes("## Problem Statement")),
   assertion(checks.acceptanceCriteria, stdout.includes("## Acceptance Criteria")),
   assertion(checks.evidencePlan, stdout.includes("## Evidence Plan")),
-  assertion(checks.firstConstraint, stdout.includes("Keep the first slice local to the template CLI")),
-  assertion(checks.secondConstraint, stdout.includes("Expose constraints in the generated brief")),
-  assertion(checks.firstNonGoal, stdout.includes("Do not add sharing or permissions")),
-  assertion(checks.secondNonGoal, stdout.includes("Do not add server persistence")),
-  assertion(
-    checks.constraintOrder,
-    appearsInOrder(stdout, ["Keep the first slice local to the template CLI", "Expose constraints in the generated brief"])
-  ),
-  assertion(
-    checks.nonGoalOrder,
-    appearsInOrder(stdout, ["Do not add sharing or permissions", "Do not add server persistence"])
-  ),
+  assertion(checks.firstConstraint, stdout.includes(LIVE_CLI_CONSTRAINTS[0])),
+  assertion(checks.secondConstraint, stdout.includes(LIVE_CLI_CONSTRAINTS[1])),
+  assertion(checks.firstNonGoal, stdout.includes(LIVE_CLI_NON_GOALS[0])),
+  assertion(checks.secondNonGoal, stdout.includes(LIVE_CLI_NON_GOALS[1])),
+  assertion(checks.constraintOrder, appearsInOrder(stdout, LIVE_CLI_CONSTRAINTS)),
+  assertion(checks.nonGoalOrder, appearsInOrder(stdout, LIVE_CLI_NON_GOALS)),
   assertion(checks.emptyStderr, String(result.stderr ?? "").trim().length === 0)
 ] : [];
 
@@ -75,7 +53,7 @@ const report = {
   started_at: startedAt,
   finished_at: new Date().toISOString(),
   public_surface: "CLI",
-  command: command.slice(1),
+  command: LIVE_CLI_COMMAND,
   provenance,
   step_journal: [
     {

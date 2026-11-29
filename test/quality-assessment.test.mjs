@@ -6,6 +6,7 @@ import path from "node:path";
 import test, { after } from "node:test";
 import {
   LIVE_CLI_ASSERTIONS,
+  LIVE_CLI_COMMAND,
   REPORT_SCHEMA_VERSION,
   REQUIRED_DIMENSIONS,
   buildAssessmentRequest,
@@ -78,6 +79,10 @@ test("validateLiveReportContract rejects incomplete or inconsistent passing evid
   const scenarios = [
     ["missing command", { command: undefined }, "command"],
     ["empty command", { command: [] }, "command"],
+    ["different command inputs", { command: LIVE_CLI_COMMAND.slice(0, 2) }, "command"],
+    ["different public surface", { public_surface: "API" }, "public_surface"],
+    ["incomplete run health", { run_health: { status: "pass" } }, "run_health"],
+    ["unsafe health summary", { run_health: { ...buildLiveReport().run_health, summary: privateDiagnostic } }, "run_health"],
     ["invalid time", { started_at: "not a timestamp" }, "started_at"],
     ["reversed times", { finished_at: "2026-07-10T01:01:00.000Z" }, "finished_at"],
     ["missing journal", { step_journal: undefined }, "step_journal"],
@@ -313,6 +318,15 @@ test("quality prepare fails before judging missing or untrusted live evidence", 
   assert.equal(result.status, 1);
   assert.match(result.stderr, /Missing required CLI checks/u);
   assert.equal(result.stdout.includes("assessment_requested"), false);
+
+  writeJson(path.join(scenarioRoot, ".agent-flow/reports/live-e2e-mismatched-command.json"), {
+    ...buildLiveReport(),
+    command: LIVE_CLI_COMMAND.slice(0, 2)
+  });
+  result = runScript(scenarioRoot, ["prepare", "--live-report", ".agent-flow/reports/live-e2e-mismatched-command.json"]);
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /recorded command and arguments must match/u);
+  assert.equal(result.stdout.includes("assessment_requested"), false);
 });
 
 test("quality prepare blocks failed checks and creates a request after passing checks", () => {
@@ -454,10 +468,10 @@ function buildLiveReport({ runHealthStatus = "pass", scenarioStatus = "pass", ex
     status: scenarioStatus,
     scenario_status: scenarioStatus,
     public_surface: "CLI",
-    command: ["src/cli.mjs", "brief"],
+    command: [...LIVE_CLI_COMMAND],
     started_at: "2026-07-10T01:01:01.000Z",
     finished_at: "2026-07-10T01:01:02.000Z",
-    run_health: { status: runHealthStatus },
+    run_health: classifyRunHealth({ error: healthy ? null : new Error("fixture runner error") }),
     step_journal: [
       { step: "run_public_cli", status: exitStatus, exit_code: healthy ? exitCode : null },
       {
@@ -472,7 +486,7 @@ function buildLiveReport({ runHealthStatus = "pass", scenarioStatus = "pass", ex
     ],
     provenance: {
       git: {
-        commit: "0123456789abcdef",
+        commit: "0123456789abcdef0123456789abcdef01234567",
         working_tree: "clean"
       },
       runtime: {

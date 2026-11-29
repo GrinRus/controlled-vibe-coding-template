@@ -58,11 +58,11 @@ process output and exception messages out of saved reports. Record the observed 
 named assertions, and a short diagnostic summary instead.
 
 The stock CLI report uses `run_public_cli` and `inspect_user_visible_output` journal entries. The
-validator checks the exit code, timestamps, and agreement between the scenario status and named
-assertions. Healthy runs must include every check in `LIVE_CLI_ASSERTIONS`, shared by the runner
-and validator; an exit code alone does not prove user-visible behavior. An unhealthy run has an
-unobserved exit code (`null`) and no evaluated assertions. If you replace the runner with a
-different public surface, adapt the journal and its required check names together.
+validator checks the recorded public command against `LIVE_CLI_COMMAND`, and checks that exit code,
+timestamps, run health, scenario status, and named assertions agree. Healthy runs must include
+every check in `LIVE_CLI_ASSERTIONS`; an exit code alone does not prove user-visible behavior. An
+unhealthy run has an unobserved exit code (`null`) and no evaluated assertions. If you replace the
+runner with a different public surface, adapt the command, journal and required checks together.
 
 ## Quality Assessment Inputs
 
