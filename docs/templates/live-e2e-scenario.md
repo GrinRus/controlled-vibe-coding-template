@@ -59,8 +59,10 @@ named assertions, and a short diagnostic summary instead.
 
 The stock CLI report uses `run_public_cli` and `inspect_user_visible_output` journal entries. The
 validator checks the exit code, timestamps, and agreement between the scenario status and named
-assertions. An unhealthy run has an unobserved exit code (`null`) and no evaluated assertions. If
-you replace the runner with a different public surface, adapt its journal and validator together.
+assertions. Healthy runs must include every check in `LIVE_CLI_ASSERTIONS`, shared by the runner
+and validator; an exit code alone does not prove user-visible behavior. An unhealthy run has an
+unobserved exit code (`null`) and no evaluated assertions. If you replace the runner with a
+different public surface, adapt the journal and its required check names together.
 
 ## Quality Assessment Inputs
 

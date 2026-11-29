@@ -3,6 +3,20 @@ import path from "node:path";
 
 export const REPORT_SCHEMA_VERSION = 1;
 
+export const LIVE_CLI_ASSERTIONS = Object.freeze({
+  exitZero: "process_exit_zero",
+  problemStatement: "stdout_has_problem_statement",
+  acceptanceCriteria: "stdout_has_acceptance_criteria",
+  evidencePlan: "stdout_has_evidence_plan",
+  firstConstraint: "stdout_has_custom_constraint",
+  secondConstraint: "stdout_has_second_custom_constraint",
+  firstNonGoal: "stdout_has_custom_non_goal",
+  secondNonGoal: "stdout_has_second_custom_non_goal",
+  constraintOrder: "stdout_preserves_constraint_order",
+  nonGoalOrder: "stdout_preserves_non_goal_order",
+  emptyStderr: "stderr_empty"
+});
+
 export const REQUIRED_DIMENSIONS = Object.freeze([
   "traceability_to_brief",
   "implementation_correctness",
@@ -384,6 +398,7 @@ export function validateLiveReportContract(report) {
   requireStringArray(issues, report?.command, "command");
   requireValue(issues, report?.command?.length > 0, "command", "Record the public command as an argument list.");
   requireStringArray(issues, report?.evidence_refs, "evidence_refs");
+  requireValue(issues, report?.evidence_refs?.length > 0, "evidence_refs", "Record at least one supporting evidence ref.");
 
   const startedAt = liveTimestamp(issues, report?.started_at, "started_at");
   const finishedAt = liveTimestamp(issues, report?.finished_at, "finished_at");
@@ -492,9 +507,14 @@ function validateLiveJournal(issues, steps, { runHealth, scenarioStatus }) {
     issues.push(issue(field, "Record named assertions with pass or fail status."));
     return;
   }
-  requireValue(issues, new Set(assertions.map((item) => item.name)).size === assertions.length, field, "Repeated assertion name.");
+  const byAssertion = new Map(assertions.map(({ name, status }) => [name, status]));
+  requireValue(issues, byAssertion.size === assertions.length, field, "Repeated assertion name.");
   if (healthy) {
-    requireValue(issues, assertions.find((item) => item.name === "process_exit_zero")?.status === exitStatus, field, "The exit assertion must match the public CLI exit code.");
+    const missing = Object.values(LIVE_CLI_ASSERTIONS).filter((name) => !byAssertion.has(name));
+    if (missing.length > 0) {
+      issues.push(issue(field, `Missing required CLI checks: ${missing.join(", ")}.`));
+    }
+    requireValue(issues, byAssertion.get(LIVE_CLI_ASSERTIONS.exitZero) === exitStatus, field, "The exit assertion must match the public CLI exit code.");
     requireValue(
       issues,
       classifyScenarioStatus({ runHealth: { status: runHealth }, assertions }) === scenarioStatus,

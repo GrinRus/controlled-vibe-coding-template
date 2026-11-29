@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import test, { after } from "node:test";
 import {
+  LIVE_CLI_ASSERTIONS,
   REPORT_SCHEMA_VERSION,
   REQUIRED_DIMENSIONS,
   buildAssessmentRequest,
@@ -80,6 +81,7 @@ test("validateLiveReportContract rejects incomplete or inconsistent passing evid
     ["invalid time", { started_at: "not a timestamp" }, "started_at"],
     ["reversed times", { finished_at: "2026-07-10T01:01:00.000Z" }, "finished_at"],
     ["missing journal", { step_journal: undefined }, "step_journal"],
+    ["no evidence refs", { evidence_refs: [] }, "evidence_refs"],
     ["missing execution", { step_journal: [buildLiveReport().step_journal[1]] }, "step_journal"],
     ["reversed journal", { step_journal: buildLiveReport().step_journal.reverse() }, "step_journal"],
     ["conflicting status", { status: "fail" }, "status"]
@@ -94,6 +96,10 @@ test("validateLiveReportContract rejects incomplete or inconsistent passing evid
   changedAssertion.step_journal[1].assertions[1].status = "fail";
   const missingAssertions = buildLiveReport();
   missingAssertions.step_journal[1].assertions = [];
+  const missingOrder = buildLiveReport();
+  missingOrder.step_journal[1].assertions = missingOrder.step_journal[1].assertions.filter(
+    ({ name }) => name !== LIVE_CLI_ASSERTIONS.nonGoalOrder
+  );
   const falseExecution = buildLiveReport();
   falseExecution.step_journal[0].exit_code = 1;
   const copiedDiagnostics = buildLiveReport();
@@ -104,6 +110,7 @@ test("validateLiveReportContract rejects incomplete or inconsistent passing evid
   for (const [report, message] of [
     [changedAssertion, /Assertion results must agree/u],
     [missingAssertions, /exit assertion/u],
+    [missingOrder, /Missing required CLI checks: stdout_preserves_non_goal_order/u],
     [falseExecution, /Status must match the exit code/u],
     [copiedDiagnostics, /Raw subprocess output/u],
     [falselyObserved, /must not claim evaluated assertions/u]
@@ -298,6 +305,14 @@ test("quality prepare fails before judging missing or untrusted live evidence", 
   assert.match(result.stderr, /Rerun npm run live:e2e/u);
   assert.match(result.stderr, /Assertion results must agree/u);
   assert.equal(result.stdout.includes("assessment_requested"), false);
+
+  const exitOnly = buildLiveReport();
+  exitOnly.step_journal[1].assertions = [{ name: LIVE_CLI_ASSERTIONS.exitZero, status: "pass" }];
+  writeJson(path.join(scenarioRoot, ".agent-flow/reports/live-e2e-exit-only.json"), exitOnly);
+  result = runScript(scenarioRoot, ["prepare", "--live-report", ".agent-flow/reports/live-e2e-exit-only.json"]);
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /Missing required CLI checks/u);
+  assert.equal(result.stdout.includes("assessment_requested"), false);
 });
 
 test("quality prepare blocks failed checks and creates a request after passing checks", () => {
@@ -429,7 +444,7 @@ function writeJson(filePath, value) {
   writeFileSync(filePath, `${JSON.stringify(value, null, 2)}\n`);
 }
 
-function buildLiveReport({ runHealthStatus = "pass", scenarioStatus = "pass", exitCode = 0, evidenceRefs = [] } = {}) {
+function buildLiveReport({ runHealthStatus = "pass", scenarioStatus = "pass", exitCode = 0, evidenceRefs = ["src/cli.mjs"] } = {}) {
   const healthy = runHealthStatus === "pass";
   const exitStatus = healthy && exitCode === 0 ? "pass" : "fail";
   return {
@@ -448,10 +463,11 @@ function buildLiveReport({ runHealthStatus = "pass", scenarioStatus = "pass", ex
       {
         step: "inspect_user_visible_output",
         status: scenarioStatus,
-        assertions: healthy ? [
-          { name: "process_exit_zero", status: exitStatus },
-          { name: "output_correct", status: scenarioStatus }
-        ] : []
+        assertions: healthy ? Object.values(LIVE_CLI_ASSERTIONS).map((name) => ({
+          name,
+          status: name === LIVE_CLI_ASSERTIONS.exitZero ? exitStatus :
+            name === LIVE_CLI_ASSERTIONS.problemStatement ? scenarioStatus : "pass"
+        })) : []
       }
     ],
     provenance: {

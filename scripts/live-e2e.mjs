@@ -4,6 +4,7 @@ import { spawnSync } from "node:child_process";
 import path from "node:path";
 import process from "node:process";
 import {
+  LIVE_CLI_ASSERTIONS as checks,
   REPORT_SCHEMA_VERSION,
   classifyRunHealth,
   classifyScenarioStatus
@@ -45,23 +46,23 @@ const runHealth = classifyRunHealth({ error: result.error, signal: result.signal
 const exitCode = runHealth.status === "pass" ? result.status : null;
 
 const assertions = runHealth.status === "pass" ? [
-  assertion("process_exit_zero", exitCode === 0),
-  assertion("stdout_has_problem_statement", stdout.includes("## Problem Statement")),
-  assertion("stdout_has_acceptance_criteria", stdout.includes("## Acceptance Criteria")),
-  assertion("stdout_has_evidence_plan", stdout.includes("## Evidence Plan")),
-  assertion("stdout_has_custom_constraint", stdout.includes("Keep the first slice local to the template CLI")),
-  assertion("stdout_has_second_custom_constraint", stdout.includes("Expose constraints in the generated brief")),
-  assertion("stdout_has_custom_non_goal", stdout.includes("Do not add sharing or permissions")),
-  assertion("stdout_has_second_custom_non_goal", stdout.includes("Do not add server persistence")),
+  assertion(checks.exitZero, exitCode === 0),
+  assertion(checks.problemStatement, stdout.includes("## Problem Statement")),
+  assertion(checks.acceptanceCriteria, stdout.includes("## Acceptance Criteria")),
+  assertion(checks.evidencePlan, stdout.includes("## Evidence Plan")),
+  assertion(checks.firstConstraint, stdout.includes("Keep the first slice local to the template CLI")),
+  assertion(checks.secondConstraint, stdout.includes("Expose constraints in the generated brief")),
+  assertion(checks.firstNonGoal, stdout.includes("Do not add sharing or permissions")),
+  assertion(checks.secondNonGoal, stdout.includes("Do not add server persistence")),
   assertion(
-    "stdout_preserves_constraint_order",
+    checks.constraintOrder,
     appearsInOrder(stdout, ["Keep the first slice local to the template CLI", "Expose constraints in the generated brief"])
   ),
   assertion(
-    "stdout_preserves_non_goal_order",
+    checks.nonGoalOrder,
     appearsInOrder(stdout, ["Do not add sharing or permissions", "Do not add server persistence"])
   ),
-  assertion("stderr_empty", String(result.stderr ?? "").trim().length === 0)
+  assertion(checks.emptyStderr, String(result.stderr ?? "").trim().length === 0)
 ] : [];
 
 const scenarioStatus = classifyScenarioStatus({ runHealth, assertions });
