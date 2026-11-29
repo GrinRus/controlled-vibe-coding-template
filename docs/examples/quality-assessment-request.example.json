@@ -1,4 +1,5 @@
 {
+  "schema_version": 1,
   "request_id": "quality-assessment-request-demo",
   "kind": "quality-assessment-request",
   "generated_at": "2026-07-10T10:15:21.000Z",
@@ -14,9 +15,7 @@
   "deterministic_check": {
     "command": "npm run check",
     "status": "pass",
-    "exit_code": 0,
-    "stdout_excerpt": "18 tests passed; check passed",
-    "stderr_excerpt": ""
+    "exit_code": 0
   },
   "change_detection": {
     "status": "available",

@@ -6,7 +6,8 @@ import process from "node:process";
 import {
   buildAssessmentRequest,
   renderMarkdownSummary,
-  validateAssessmentReport
+  validateAssessmentReport,
+  validateLiveReportContract
 } from "./quality-core.mjs";
 
 const root = process.cwd();
@@ -25,7 +26,12 @@ function prepare(flags) {
   const liveReportPath = resolveLiveReport(flags["live-report"]);
   const briefPath = resolveExistingPath(flags.brief ?? "docs/examples/feature-brief.example.md", "Feature brief");
   const liveReport = readJson(liveReportPath, "Live E2E report");
-  const scenarioStatus = liveReport.scenario_status ?? liveReport.status;
+  const liveContract = validateLiveReportContract(liveReport);
+  if (!liveContract.ok) {
+    const details = liveContract.issues.map((item) => `- ${item.field}: ${item.message}`).join("\n");
+    throw new Error(`Quality assessment is blocked: the live E2E report contract is invalid. Rerun npm run live:e2e.\n${details}`);
+  }
+  const scenarioStatus = liveReport.scenario_status;
 
   if (liveReport.run_health?.status !== "pass") {
     throw new Error("Quality assessment is blocked: the latest live E2E run health is not pass.");

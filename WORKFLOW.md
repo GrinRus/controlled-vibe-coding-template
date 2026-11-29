@@ -92,6 +92,10 @@ The planning pass should:
 - list checks and live E2E needs;
 - ask blocking questions.
 
+For the first non-trivial slice in a new or newly adopted repository, record the result with
+`docs/templates/repository-readiness.md`. Its status is `ready`, `ready_with_gaps`, or `blocked` and
+must cite the inspected owner files and validation commands.
+
 Use Plan Mode, or an explicit no-edit planning request, for complex refactors, architecture risk,
 multi-file changes, unclear acceptance, or repair loops. Choose the permission profile separately:
 full access controls what the agent may touch, while Plan Mode controls whether it plans or edits.
@@ -147,14 +151,27 @@ npm run live:e2e
 
 The template command is a local black-box CLI acceptance run. A real project may replace it with a
 deployed CLI, API, browser, or integration scenario. In every case, use public interfaces, record a
-step journal, and write evidence under `.agent-flow/`.
+step journal, and write versioned evidence under `.agent-flow/`. Record Git/runtime provenance
+without machine-local absolute paths or secrets.
+The demo uses subprocess stdout and stderr only to evaluate assertions; its artifacts keep the
+command, exit code, assertion outcomes, and fixed diagnostic summaries, not raw streams.
+
+Keep execution trust separate from the observed result:
+
+```text
+run_health.status = pass + scenario_status = fail
+  -> a trustworthy product or implementation failure
+
+run_health.status = fail + scenario_status = not_evaluated
+  -> the scenario has not been observed reliably; repair the environment and rerun
+```
 
 This answers: "Does the scenario work as a user would exercise it?"
 
 ## 11. Optional Quality Assessment
 
 For a complex, risky, or repeatedly repaired slice, prepare an independent semantic assessment only
-after checks, scenario status, and run health pass:
+after checks, `scenario_status`, and `run_health.status` all pass:
 
 ```bash
 npm run quality:prepare -- --brief docs/examples/feature-brief.example.md
@@ -196,6 +213,9 @@ Accept the work from evidence, not vibes:
 
 Request repair when existing behavior breaks, the implementation harms project quality, live E2E
 exposes a real product gap, or the agent claims a fix that the evidence does not support.
+
+Use `docs/templates/acceptance-report.md` when the decision needs a durable record of scope, code
+version, working-tree state, checks, public observations, run health, and accepted follow-ups.
 
 Create a follow-up when the idea is useful but does not block the approved slice.
 

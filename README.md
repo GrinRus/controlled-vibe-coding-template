@@ -30,7 +30,7 @@ to plan without edits, while a small and obvious change may skip a separate plan
 - `docs/guides/flow-rationale.md` with the reasoning behind the flow and acceptance gates.
 - `docs/guides/ci.md` with CI versus human acceptance guidance.
 - `.agents/skills/**` with repo-local workflows for planning, navigation, live E2E, and quality judging.
-- `docs/templates/**` with copyable prompts and review templates.
+- `docs/templates/**` with copyable prompts, repository-readiness, and acceptance-report templates.
 - `docs/examples/**` with a reproducible first-feature rollout.
 - `docs/tools/mcp-and-skills-catalog.md` with tool selection guidance.
 - A dependency-free Node.js demo CLI used by the sample live E2E and quality assessment scripts.
@@ -39,6 +39,9 @@ to plan without edits, while a small and obvious change may skip a separate plan
 
 - Node.js 22 or newer.
 - No npm dependencies are required for the baseline demo.
+
+The repository pins Node.js 22 in `.node-version`. GitHub Actions runs the same deterministic checks
+and public CLI scenario, then uploads the ignored live report as a short-lived workflow artifact.
 
 ## Quick Start
 
@@ -87,10 +90,15 @@ Expected output includes a markdown feature brief with sections such as:
 The acceptance scripts then exercise the same public CLI path:
 
 - `npm run check` proves the template files and tests are consistent.
-- `npm run live:e2e` writes a local black-box CLI observation with separate scenario and run-health status.
+- `npm run live:e2e` writes a versioned local black-box CLI observation with separate scenario and
+  run-health status plus Git/runtime provenance.
 - For complex or risky slices, `npm run quality:prepare` writes an evidence-grounded judge request.
 - The optional `quality-assessment` skill writes the semantic JSON verdict.
 - `npm run quality:assess -- --report <path>` validates that verdict and renders markdown for human review.
+
+An unhealthy run records `scenario_status: not_evaluated`; it does not claim that the product
+scenario failed. Quality preparation requires both `run_health.status: pass` and
+`scenario_status: pass`.
 
 For the first working hour, follow `docs/checklists/first-feature.md`. For a complete acceptance
 artifact, see `docs/examples/evidence-package.example.md`.

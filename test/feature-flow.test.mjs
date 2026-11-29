@@ -78,6 +78,8 @@ test("brief CLI renders every repeated constraint and non-goal", () => {
   assert.match(result.stdout, /Expose every constraint/);
   assert.match(result.stdout, /Do not add sharing/);
   assert.match(result.stdout, /Do not add persistence/);
+  assert.ok(result.stdout.indexOf("Keep the first slice local") < result.stdout.indexOf("Expose every constraint"));
+  assert.ok(result.stdout.indexOf("Do not add sharing") < result.stdout.indexOf("Do not add persistence"));
 });
 
 test("brief CLI renders default constraints and non-goals when repeatable flags are omitted", () => {

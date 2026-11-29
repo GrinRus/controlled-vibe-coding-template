@@ -74,6 +74,9 @@ Expected result:
 - out-of-scope work is moved to follow-ups;
 - live E2E is described through a public surface.
 
+For a new or newly adopted repository, record `ready`, `ready_with_gaps`, or `blocked` with
+`docs/templates/repository-readiness.md` before approving the first slice.
+
 ## 30-40 Minutes: Approve One Slice
 
 Approve exactly one slice.
@@ -121,5 +124,7 @@ Use the evidence package:
 - request repair if checks, live E2E, run health, an optional quality assessment, existing behavior, or project
   quality show a blocker;
 - create follow-up slices for valuable next work that does not block the approved slice.
+
+Use `docs/templates/acceptance-report.md` when the decision needs a durable versioned record.
 
 Do not merge new ideas into the current slice just because they were discovered during review.

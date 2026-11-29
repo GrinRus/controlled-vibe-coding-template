@@ -1,4 +1,5 @@
 {
+  "schema_version": 1,
   "report_id": "quality-assessment-demo",
   "kind": "quality-assessment-report",
   "generated_at": "2026-07-10T10:20:00.000Z",

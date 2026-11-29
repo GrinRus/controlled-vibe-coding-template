@@ -4,6 +4,10 @@ CI should protect repository consistency. It should not replace human acceptance
 
 ## Recommended Baseline
 
+The included `.github/workflows/check.yml` uses Node.js 22, runs `npm run check`, executes the local
+public CLI scenario, and uploads its ignored JSON report as a short-lived workflow artifact. The
+workflow has read-only repository permissions and does not run the semantic quality judge.
+
 Run deterministic checks in CI:
 
 ```bash

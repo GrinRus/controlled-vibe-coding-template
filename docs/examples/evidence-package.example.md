@@ -65,6 +65,12 @@ npm run live:e2e -> pass
 .agent-flow/reports/live-e2e-<timestamp>.json
 ```
 
+The versioned report records the Git commit, working-tree state, runtime version/platform, separate
+run health, and `scenario_status`. An unhealthy run uses `scenario_status: not_evaluated`; it is not
+evidence of a product failure. The public CLI assertions also verify the order of every repeated
+constraint and non-goal. The journal stores the recorded exit code and assertion results, not raw
+subprocess output. Rerun the scenario if the report is incomplete or its statuses disagree.
+
 Decision:
 
 ```text
@@ -100,6 +106,8 @@ deterministic gate validated its evidence refs and report contract before human 
 ```text
 Accepted S1.
 ```
+
+For a durable decision, fill `docs/templates/acceptance-report.md` from the evidence above.
 
 Reason:
 

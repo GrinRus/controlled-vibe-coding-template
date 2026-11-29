@@ -1,0 +1,40 @@
+name: template-check
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+
+      - name: Run deterministic checks
+        run: npm run check
+
+      - name: Run public CLI acceptance
+        run: npm run live:e2e
+
+      - name: Upload live evidence
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: live-e2e-report
+          path: .agent-flow/reports/live-e2e-*.json
+          if-no-files-found: warn
+          retention-days: 7
